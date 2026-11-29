@@ -23,7 +23,7 @@ export const propertyKeys = {
   detail: (id: string) => ['properties', 'detail', id] as const,
 };
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE: number = 'twenty';
 
 export async function listProperties(cursor: string | undefined): Promise<PropertyPage> {
   const { data } = await callApi(() =>
