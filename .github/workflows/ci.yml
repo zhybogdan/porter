@@ -11,6 +11,18 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Two jobs, one per deployable, running side by side. A broken web page fails
+# `web` and a broken endpoint fails `api`, so the red check already says where
+# to look. Each job installs and checks only its own part of the workspace:
+# the web job needs no database, and neither job waits for the other.
+#
+# No path filters. Both are required checks, and GitHub cannot tell a required
+# job skipped by a path filter from one that has not reported yet: the pull
+# request would wait for it forever.
+#
+# The pnpm filters below name the app and, with the trailing `...`, every
+# workspace package it depends on -- so a change to the shared ESLint config
+# or to the contract is checked by every job that uses it.
 jobs:
   api:
     name: api
@@ -66,11 +78,14 @@ jobs:
       # --frozen-lockfile: an install that would have to change the lockfile
       # fails instead. Otherwise CI quietly tests a dependency tree that is not
       # the one in the repository.
-      - run: pnpm install --frozen-lockfile
+      #
+      # The contract package goes with the API: its schema is generated from
+      # the API, and the contract check at the end of this job regenerates it.
+      - run: pnpm install --frozen-lockfile --filter "@porter/api..." --filter "@porter/contract..."
 
-      - run: pnpm lint
+      - run: pnpm --filter "@porter/api..." --filter "@porter/contract..." lint
 
-      - run: pnpm typecheck
+      - run: pnpm --filter "@porter/api..." --filter "@porter/contract..." typecheck
 
       # One test step, and the honest reason is that this suite has no unit
       # stage to run before it: nearly every spec goes over HTTP against a real
@@ -78,12 +93,12 @@ jobs:
       # global setup with `prisma migrate deploy` -- deploy and not dev, which
       # would try to create a migration for drift it found and would want a
       # terminal to ask about it.
-      - run: pnpm test
+      - run: pnpm --filter @porter/api test
 
       # A build failure after green tests is a real failure, but it is the
       # least likely of these checks and the slowest to reach, so it goes where
       # it costs the least waiting.
-      - run: pnpm build
+      - run: pnpm --filter "@porter/api..." --filter "@porter/contract..." build
 
       # Regenerates the OpenAPI document and every client from the code, then
       # fails if any of them changed. Here the checkout is the commit, so a
@@ -96,3 +111,30 @@ jobs:
       # and a script that silently depends on what some earlier step left in
       # `dist` is a script that passes for the wrong reason.
       - run: pnpm contract
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # The web app and what it imports: the generated contract client and
+      # the shared config. Not the API, its Prisma client or a database.
+      - run: pnpm install --frozen-lockfile --filter "@porter/web..."
+
+      # Lint and typecheck read the contract's TypeScript sources, so they
+      # need nothing built first. The build runs in dependency order and
+      # compiles the contract before the web app that bundles it.
+      - run: pnpm --filter "@porter/web..." lint
+
+      - run: pnpm --filter "@porter/web..." typecheck
+
+      - run: pnpm --filter "@porter/web..." build
