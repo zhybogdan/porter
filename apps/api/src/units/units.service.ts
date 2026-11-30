@@ -10,7 +10,7 @@ import type { CursorPageQueryDto } from '../common/pagination/cursor-page.dto.js
 import type { AuthenticatedUser } from '../auth/authenticated-request.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { visibleProperties } from '../properties/property-visibility.js';
-import { TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
+import { stamped, TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
 import type { CreateUnitDto } from './dto/create-unit.dto.js';
 import type { Unit } from './dto/unit.response.js';
 
@@ -63,8 +63,8 @@ export class UnitsService {
     return this.db.unit.create({
       // No `orgId`: the extension writes it, and the composite foreign key
       // then refuses the row unless the building belongs to that same
-      // organization. The cast is the one `PropertiesService.create` explains.
-      data: { ...dto, propertyId } as Prisma.UnitUncheckedCreateInput,
+      // organization.
+      data: stamped<Prisma.UnitUncheckedCreateInput>({ ...dto, propertyId }),
       select: VISIBLE,
     });
   }

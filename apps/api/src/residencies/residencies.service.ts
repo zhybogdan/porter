@@ -5,7 +5,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
-import { TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
+import { stamped, TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
 import type { MoveInDto } from './dto/move-in.dto.js';
 import type { Residency } from './dto/residency.response.js';
 
@@ -62,8 +62,7 @@ export class ResidenciesService {
     // leaves through the error filter as 409 -- not checked here first, for
     // the reason `UnitsService.create` gives.
     return this.db.residency.create({
-      // The cast is the one `PropertiesService.create` explains.
-      data: { unitId, userId } as Prisma.ResidencyUncheckedCreateInput,
+      data: stamped<Prisma.ResidencyUncheckedCreateInput>({ unitId, userId }),
       select: VISIBLE,
     });
   }

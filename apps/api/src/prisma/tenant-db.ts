@@ -24,6 +24,8 @@ const SCOPE_FIELD = new Map<string, string>([
   ['Unit', 'orgId'],
   ['Residency', 'orgId'],
   ['Invite', 'orgId'],
+  ['Request', 'orgId'],
+  ['RequestEvent', 'orgId'],
 ]);
 
 /**
@@ -115,6 +117,30 @@ export function createTenantDb(prisma: PrismaService) {
 }
 
 export type TenantDb = ReturnType<typeof createTenantDb>;
+
+/**
+ * The data of a create on a scoped model, written without `orgId`.
+ *
+ * The extension writes the tenant into the row at run time, but it cannot
+ * change the types Prisma generated, and those still demand the column. Every
+ * create used to answer that with its own `as Prisma.XCreateInput`, and an
+ * `as` only asks that the two types overlap, so a required field left out
+ * passed through it (checked 30.11.2026: `{ propertyId } as
+ * UnitUncheckedCreateInput` compiles with no `label`). This is the one
+ * assertion instead, and it is narrow: the caller names the input type and
+ * gets every field of it checked, missing and unknown alike, except the
+ * tenant column.
+ *
+ *     data: stamped<Prisma.UnitUncheckedCreateInput>({ label, propertyId })
+ *
+ * Gathered here on step 28, when the count reached five (step 18's debt said
+ * five or six is the time).
+ */
+export function stamped<Input extends { orgId: string }>(
+  data: Omit<Input, 'orgId'>,
+): Input {
+  return data as Input;
+}
 
 /**
  * Adds the tenant to the filter, and refuses a filter that names a different

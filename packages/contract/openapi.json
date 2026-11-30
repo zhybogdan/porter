@@ -1128,6 +1128,153 @@
           "invites"
         ]
       }
+    },
+    "/requests": {
+      "post": {
+        "operationId": "RequestsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "This caller already sent this `clientRequestId`: the request it created, unchanged",
+            "headers": {
+              "ETag": {
+                "description": "This version of the request. Send it back as `If-Match` to change it",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceRequest"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The request created, with its first event",
+            "headers": {
+              "ETag": {
+                "description": "This version of the request. Send it back as `If-Match` to change it",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed or expired access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body failed validation, or names a building or unit this caller cannot file in; `errors` names the field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "File a request. Safe to retry: a second send with the same\n`clientRequestId` is answered with the request the first one created.",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/requests/{id}": {
+      "get": {
+        "operationId": "RequestsController_byId",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request",
+            "headers": {
+              "ETag": {
+                "description": "This version of the request. Send it back as `If-Match` to change it",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a uuid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed or expired access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request among those this caller may see. Also the answer when it belongs to somebody else",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One request with its history.",
+        "tags": [
+          "requests"
+        ]
+      }
     }
   },
   "info": {
@@ -1616,6 +1763,249 @@
         "required": [
           "fullName",
           "password"
+        ]
+      },
+      "CreateRequestDto": {
+        "type": "object",
+        "properties": {
+          "locationKind": {
+            "description": "Where in the building. `unit` needs `unitId`; the others refuse it.",
+            "enum": [
+              "unit",
+              "common_area",
+              "parking"
+            ],
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "plumbing",
+              "electrical",
+              "heating",
+              "appliances",
+              "common_areas",
+              "other"
+            ],
+            "type": "string"
+          },
+          "clientRequestId": {
+            "type": "string",
+            "description": "Generated by the client once per request, before the first send, and\nsent again unchanged on every retry. A retry with a key this caller has\nused is answered with the request it created, not a second one.",
+            "format": "uuid"
+          },
+          "propertyId": {
+            "type": "string",
+            "description": "The building. A resident files only in one they live in now.",
+            "format": "uuid"
+          },
+          "unitId": {
+            "type": "string",
+            "description": "The flat, when `locationKind` is `unit`, and it must be in `propertyId`.\nA resident names their own, even with only one: the same body whatever\nthe household looks like.",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "description": "One line: \"Kitchen tap drips\".",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "description": "As much as the person wants to say.",
+            "maxLength": 5000
+          }
+        },
+        "required": [
+          "locationKind",
+          "category",
+          "clientRequestId",
+          "propertyId",
+          "title"
+        ]
+      },
+      "MaintenanceRequestEvent": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "created",
+              "status_changed",
+              "assigned",
+              "comment"
+            ],
+            "type": "string"
+          },
+          "fromStatus": {
+            "nullable": true,
+            "enum": [
+              "open",
+              "assigned",
+              "in_progress",
+              "done",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "toStatus": {
+            "nullable": true,
+            "enum": [
+              "open",
+              "assigned",
+              "in_progress",
+              "done",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "When it happened where it happened: on the phone, if it was offline."
+          },
+          "receivedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "When the server got it."
+          }
+        },
+        "required": [
+          "type",
+          "fromStatus",
+          "toStatus",
+          "note",
+          "id",
+          "actorId",
+          "occurredAt",
+          "receivedAt"
+        ]
+      },
+      "MaintenanceRequest": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "locationKind": {
+            "enum": [
+              "unit",
+              "common_area",
+              "parking"
+            ],
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "plumbing",
+              "electrical",
+              "heating",
+              "appliances",
+              "common_areas",
+              "other"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "description": "A copy of where the events have taken it; `events` is the history.",
+            "enum": [
+              "open",
+              "assigned",
+              "in_progress",
+              "done",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "priority": {
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ],
+            "type": "string"
+          },
+          "assignedToId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "dueAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "closedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Set while the request is `done` or `cancelled`."
+          },
+          "events": {
+            "description": "Oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaintenanceRequestEvent"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "propertyId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "createdById": {
+            "type": "string"
+          },
+          "clientRequestId": {
+            "type": "string",
+            "description": "The key the client sent, so it can match the answer to its queue."
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "For display. To change the request, send the `ETag` as `If-Match`."
+          }
+        },
+        "required": [
+          "unitId",
+          "locationKind",
+          "category",
+          "description",
+          "status",
+          "priority",
+          "assignedToId",
+          "dueAt",
+          "closedAt",
+          "events",
+          "id",
+          "propertyId",
+          "title",
+          "createdById",
+          "clientRequestId",
+          "createdAt",
+          "updatedAt"
         ]
       }
     }
