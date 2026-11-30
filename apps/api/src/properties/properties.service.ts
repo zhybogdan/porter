@@ -14,7 +14,7 @@ import {
 } from '../common/pagination/cursor.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { AuthenticatedUser } from '../auth/authenticated-request.js';
-import { TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
+import { stamped, TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
 import type { CursorPageQueryDto } from '../common/pagination/cursor-page.dto.js';
 import type { CreatePropertyDto } from './dto/create-property.dto.js';
 import type { Property } from './dto/property.response.js';
@@ -84,15 +84,9 @@ export class PropertiesService {
     return this.db.property.create({
       // No `orgId`, and that is the point: the extension writes it from the
       // request's tenant, so a handler cannot name the wrong organization
-      // because it cannot name one at all.
-      //
-      // The cast is the price. A Prisma query extension rewrites the
-      // arguments at run time and cannot rewrite the generated types, so the
-      // compiler still demands the column the extension is about to add. One
-      // assertion, in the one place a row is created, with the reason beside
-      // it -- rather than a column passed by every caller and checked by
-      // nobody.
-      data: dto as Prisma.PropertyCreateInput,
+      // because it cannot name one at all. `stamped` says why the types
+      // still need help with that.
+      data: stamped<Prisma.PropertyUncheckedCreateInput>(dto),
       select: VISIBLE,
     });
   }

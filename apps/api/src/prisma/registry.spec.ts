@@ -6,7 +6,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { truncateAll } from '../test/db.js';
 import { PrismaService } from './prisma.service.js';
 import { runWithTenantContext, setTenant } from './tenant-context.js';
-import { TENANT_DB, type TenantDb } from './tenant-db.js';
+import { stamped, TENANT_DB, type TenantDb } from './tenant-db.js';
 
 /**
  * What the registry tables guarantee on their own, with no service in front
@@ -162,14 +162,12 @@ describe('registry tables', () => {
         setTenant(alpha);
 
         return db.property.create({
-          // Cast for the same reason the service casts: the generated types
-          // still want the column the extension adds.
-          data: {
+          data: stamped<Prisma.PropertyUncheckedCreateInput>({
             name: 'Riverside 12',
             address: '12 Riverside Street',
             timezone: 'Europe/Kyiv',
             units: { create: [{ label: '12B' }] },
-          } as Prisma.PropertyCreateInput,
+          }),
         });
       }),
     ).rejects.toThrow(/nested write on "units"/);

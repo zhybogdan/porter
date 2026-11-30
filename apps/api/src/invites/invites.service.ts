@@ -10,7 +10,7 @@ import type { AuthenticatedUser } from '../auth/authenticated-request.js';
 import { PasswordService } from '../auth/password.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
+import { stamped, TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
 import type { Profile } from '../users/dto/profile.response.js';
 import type { AcceptInviteDto } from './dto/accept-invite.dto.js';
 import type { CreateInviteDto, InvitableRole } from './dto/create-invite.dto.js';
@@ -55,15 +55,14 @@ export class InvitesService {
     const code = createInviteCode();
 
     const invite = await this.db.invite.create({
-      // The cast is the one `PropertiesService.create` explains.
-      data: {
+      data: stamped<Prisma.InviteUncheckedCreateInput>({
         email,
         role,
         unitId: unitId ?? null,
         invitedById: manager.id,
         codeHash: hashInviteCode(code),
         expiresAt: new Date(Date.now() + INVITE_TTL_MS),
-      } as Prisma.InviteUncheckedCreateInput,
+      }),
       select: { id: true, email: true, role: true, unitId: true, expiresAt: true },
     });
 
