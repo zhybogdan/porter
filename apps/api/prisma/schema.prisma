@@ -58,6 +58,10 @@ model User {
   residencies  Residency[]
   invites      Invite[]
 
+  requestsCreated  Request[]      @relation("RequestCreatedBy")
+  requestsAssigned Request[]      @relation("RequestAssignedTo")
+  requestEvents    RequestEvent[]
+
   /// Not a second way to identify a user: `id` alone already does that. This
   /// pair exists to be pointed at. A residency names a unit and a user and
   /// must not be allowed to join one organization's unit to another's
@@ -132,6 +136,7 @@ model Property {
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   units        Unit[]
+  requests     Request[]
 
   /// Pointed at by `units`, for the same reason as the pair on `users`.
   @@unique([id, orgId])
@@ -166,12 +171,17 @@ model Unit {
   property    Property    @relation(fields: [propertyId, orgId], references: [id, orgId], onDelete: Cascade)
   residencies Residency[]
   invites     Invite[]
+  requests    Request[]
 
   /// Two doors in one building cannot carry the same label. Across buildings
   /// they can, and usually do.
   @@unique([propertyId, label])
   /// Pointed at by `residencies`.
   @@unique([id, orgId])
+  /// Pointed at by `requests`. Not the org pair: a request names a building
+  /// and a unit, and the unit has to be in that building, not merely in the
+  /// same company. The building's own key already ties it to the company.
+  @@unique([id, propertyId])
   @@index([orgId])
   @@map("units")
 }
@@ -269,4 +279,117 @@ model Invite {
   /// file cannot express them: role is not manager, unit only for a
   /// resident, email in lowercase.
   @@map("invites")
+}
+
+/// A maintenance request: "the kitchen tap drips".
+///
+/// The current state of a request is a copy. The truth is the event log in
+/// `request_events`: every change of status is an event first, and `status`
+/// here is rewritten from it in the same transaction, so the list and the
+/// kanban can filter by a column instead of replaying history on every read.
+///
+/// Status, category, location, priority are text with CHECKs in migration
+/// 20261130094154_requests, not Postgres enums: these lists are product
+/// decisions and will change, and an enum value cannot be dropped without
+/// recreating the type, while a CHECK is replaced in one statement.
+model Request {
+  id String @id @default(dbgenerated("uuidv7()")) @db.Uuid
+
+  orgId      String  @map("org_id") @db.Uuid
+  propertyId String  @map("property_id") @db.Uuid
+  /// Null when the problem is not in a flat: the lift, the parking gate. A
+  /// CHECK ties it to `location_kind`.
+  unitId     String? @map("unit_id") @db.Uuid
+
+  createdById  String  @map("created_by") @db.Uuid
+  assignedToId String? @map("assigned_to") @db.Uuid
+
+  /// open | assigned | in_progress | done | cancelled
+  status       String @default("open")
+  /// plumbing | electrical | heating | appliances | common_areas | other
+  category     String
+  /// unit | common_area | parking
+  locationKind String @map("location_kind")
+  /// low | normal | high | urgent
+  priority     String @default("normal")
+
+  title       String
+  description String?
+
+  dueAt    DateTime? @map("due_at") @db.Timestamptz(3)
+  /// Set when the request reaches `done` or `cancelled`, cleared if it is
+  /// reopened. A CHECK keeps it in step with `status`.
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(3)
+
+  /// The idempotency key the client generates before sending. A retry with
+  /// the same key returns the request already created. Unique per author,
+  /// not globally (decided 30.11.2026): with a global key one client could
+  /// take another's and be answered "already created" with a stranger's
+  /// request.
+  clientRequestId String @map("client_request_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Read back as the ETag and checked against If-Match, as on properties.
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  /// Every foreign key carries `org_id` or the building, for the rule of
+  /// step 20: a key that does not is a key an `include` can follow into
+  /// another company.
+  property   Property       @relation(fields: [propertyId, orgId], references: [id, orgId], onDelete: Cascade)
+  unit       Unit?          @relation(fields: [unitId, propertyId], references: [id, propertyId], onDelete: Restrict)
+  /// Restrict, not Cascade: removing a person must not remove the history of
+  /// what they reported or fixed.
+  createdBy  User           @relation("RequestCreatedBy", fields: [createdById, orgId], references: [id, orgId], onDelete: Restrict)
+  assignedTo User?          @relation("RequestAssignedTo", fields: [assignedToId, orgId], references: [id, orgId], onDelete: Restrict)
+  events     RequestEvent[]
+
+  @@unique([createdById, clientRequestId])
+  /// Pointed at by `request_events`.
+  @@unique([id, orgId])
+  /// The three filters of the list. Each starts with `org_id` because every
+  /// query does.
+  @@index([orgId, status])
+  @@index([orgId, assignedToId])
+  @@index([orgId, propertyId])
+  @@index([orgId, createdById])
+  @@map("requests")
+}
+
+/// One thing that happened to a request. Append-only: rows are inserted and
+/// never updated or deleted, and the request's status is a projection of
+/// them.
+model RequestEvent {
+  id String @id @default(dbgenerated("uuidv7()")) @db.Uuid
+
+  orgId     String @map("org_id") @db.Uuid
+  requestId String @map("request_id") @db.Uuid
+  actorId   String @map("actor_id") @db.Uuid
+
+  /// created | status_changed | assigned | comment
+  type       String
+  fromStatus String? @map("from_status")
+  toStatus   String? @map("to_status")
+  note       String?
+
+  /// When it happened on the device. Taken from the client, because a
+  /// technician offline in a basement closes the request at 14:00 and syncs
+  /// at 18:00, and the history must say 14:00.
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
+  /// When the server got it. Never from the client. The pair is what tells
+  /// a late sync from a clock that is wrong.
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  /// The offline queue's dedup key. Null on events the server writes itself
+  /// (`created` inside POST /requests). Unique per actor, for the reason
+  /// `requests.client_request_id` gives.
+  clientEventId String? @map("client_event_id") @db.Uuid
+
+  request Request @relation(fields: [requestId, orgId], references: [id, orgId], onDelete: Cascade)
+  actor   User    @relation(fields: [actorId, orgId], references: [id, orgId], onDelete: Restrict)
+
+  @@unique([actorId, clientEventId])
+  /// The feed of one request, in order.
+  @@index([requestId, occurredAt])
+  @@index([orgId])
+  @@map("request_events")
 }
