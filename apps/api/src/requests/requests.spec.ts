@@ -716,4 +716,334 @@ describe('requests endpoints', () => {
       expect(pages).toBe(2);
     });
   });
+
+  describe('events', () => {
+    function post(token: string, id: string, payload: object) {
+      return request(server)
+        .post(`/requests/${id}/events`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(payload);
+    }
+
+    function move(toStatus: string, note?: string) {
+      return { clientEventId: randomUUID(), type: 'status_changed', toStatus, note };
+    }
+
+    function comment(note: string) {
+      return { clientEventId: randomUUID(), type: 'comment', note };
+    }
+
+    function codeOf(response: request.Response): string | undefined {
+      return (response.body as { code?: string }).code;
+    }
+
+    /**
+     * A company, a resident's request in their flat, and optionally the
+     * company's technician assigned to it.
+     */
+    async function seedRequest(assigned: boolean) {
+      const alpha = await seedOrg('alpha');
+      const riverside = await seedBuilding(alpha.orgId, 'Riverside', '12B');
+      await moveIn(alpha.orgId, riverside.unit['12B'] ?? '', alpha.userId.resident);
+
+      const created = await create(alpha.token.resident, body(riverside.propertyId, riverside.unit['12B'])).expect(201);
+      const id = (created.body as MaintenanceRequest).id;
+
+      if (assigned) {
+        await prisma.request.update({
+          where: { id },
+          data: { assignedToId: alpha.userId.technician, status: 'assigned' },
+        });
+      }
+
+      return { alpha, riverside, id };
+    }
+
+    function statusEvents(requestId: string) {
+      return prisma.requestEvent.count({ where: { requestId, type: 'status_changed' } });
+    }
+
+    it('lets the technician walk their request to done, one event per move', async () => {
+      const { alpha, id } = await seedRequest(true);
+      const token = alpha.token.technician;
+
+      const started = await post(token, id, move('in_progress')).expect(201);
+      expect((started.body as MaintenanceRequest).status).toBe('in_progress');
+      expect((started.body as MaintenanceRequest).closedAt).toBeNull();
+
+      const finished = await post(token, id, move('done', 'Washer replaced')).expect(201);
+      const done = finished.body as MaintenanceRequest;
+
+      expect(done.status).toBe('done');
+      expect(done.closedAt).not.toBeNull();
+      expect(done.events.slice(-2)).toEqual([
+        expect.objectContaining({
+          type: 'status_changed',
+          fromStatus: 'assigned',
+          toStatus: 'in_progress',
+          actorId: alpha.userId.technician,
+          note: null,
+        }),
+        expect.objectContaining({
+          type: 'status_changed',
+          fromStatus: 'in_progress',
+          toStatus: 'done',
+          note: 'Washer replaced',
+        }),
+      ]);
+      expect(finished.headers['etag']).not.toBe(started.headers['etag']);
+    });
+
+    it('lets everyone who sees the request comment, in any status, without a new ETag', async () => {
+      const { alpha, id } = await seedRequest(true);
+      const before = await read(alpha.token.manager, id).expect(200);
+
+      for (const role of ROLES) {
+        const response = await post(alpha.token[role], id, comment(`From the ${role}`)).expect(201);
+        expect(response.headers['etag']).toBe(before.headers['etag']);
+      }
+
+      await prisma.request.update({
+        where: { id },
+        data: { status: 'cancelled', closedAt: new Date() },
+      });
+      await post(alpha.token.resident, id, comment('Still dripping')).expect(201);
+
+      const after = (await read(alpha.token.manager, id).expect(200)).body as MaintenanceRequest;
+      expect(after.events.filter((event) => event.type === 'comment').map((event) => event.note)).toEqual([
+        'From the manager',
+        'From the technician',
+        'From the resident',
+        'Still dripping',
+      ]);
+    });
+
+    it('refuses a body whose fields do not go together, naming the field', async () => {
+      const { alpha, id } = await seedRequest(true);
+      const token = alpha.token.manager;
+
+      const cases: [object, string][] = [
+        [{ clientEventId: randomUUID(), type: 'comment' }, 'note'],
+        [comment('   '), 'note'],
+        [{ ...comment('Hello'), toStatus: 'done' }, 'toStatus'],
+        [{ clientEventId: randomUUID(), type: 'status_changed' }, 'toStatus'],
+        [{ ...move('done'), type: 'assigned' }, 'type'],
+        [move('closed'), 'toStatus'],
+        [{ ...move('done'), clientEventId: 'nope' }, 'clientEventId'],
+      ];
+
+      for (const [payload, field] of cases) {
+        const response = await post(token, id, payload).expect(422);
+        expect(fieldsOf(response), JSON.stringify(payload)).toContain(field);
+      }
+
+      expect(await prisma.requestEvent.count({ where: { requestId: id } })).toBe(1);
+    });
+
+    it('answers a refused move with 409 and the rule that refused it', async () => {
+      const { alpha, riverside, id } = await seedRequest(true);
+
+      // The resident's own request, but a technician has it now.
+      let response = await post(alpha.token.resident, id, move('cancelled')).expect(409);
+      expect(codeOf(response)).toBe('not_allowed_for_role');
+
+      // A technician who filed a request but is not its assignee.
+      const own = await create(alpha.token.technician, body(riverside.propertyId)).expect(201);
+      const ownId = (own.body as MaintenanceRequest).id;
+      await prisma.request.update({
+        where: { id: ownId },
+        data: { assignedToId: alpha.userId.manager, status: 'assigned' },
+      });
+      response = await post(alpha.token.technician, ownId, move('in_progress')).expect(409);
+      expect(codeOf(response)).toBe('not_assignee');
+
+      response = await post(alpha.token.manager, id, move('assigned')).expect(409);
+      expect(codeOf(response)).toBe('same_status');
+
+      // Back from done: the manager only, and only with a reason.
+      await post(alpha.token.manager, id, move('done')).expect(201);
+      response = await post(alpha.token.manager, id, move('in_progress')).expect(409);
+      expect(codeOf(response)).toBe('reason_required');
+      const reopened = await post(alpha.token.manager, id, move('in_progress', 'Still dripping')).expect(201);
+      expect((reopened.body as MaintenanceRequest).closedAt).toBeNull();
+
+      await post(alpha.token.manager, id, move('cancelled')).expect(201);
+      response = await post(alpha.token.manager, id, move('open')).expect(409);
+      expect(codeOf(response)).toBe('cancelled_is_final');
+
+      expect(await statusEvents(id)).toBe(3);
+    });
+
+    it('lets a resident cancel their own request while it is open', async () => {
+      const { alpha, id } = await seedRequest(false);
+
+      const response = await post(alpha.token.resident, id, move('cancelled')).expect(201);
+      expect((response.body as MaintenanceRequest).status).toBe('cancelled');
+    });
+
+    it('answers 404 for a request the caller cannot see, and writes nothing', async () => {
+      const { alpha, id } = await seedRequest(false);
+      const beta = await seedOrg('beta');
+
+      // Not assigned, did not file it: the technician cannot see it.
+      await post(alpha.token.technician, id, comment('Hello')).expect(404);
+      await post(beta.token.manager, id, comment('Hello')).expect(404);
+      await post(alpha.token.manager, randomUUID(), comment('Hello')).expect(404);
+      await post(alpha.token.manager, 'not-a-uuid', comment('Hello')).expect(400);
+      await request(server).post(`/requests/${id}/events`).send(comment('Hello')).expect(401);
+
+      expect(await prisma.requestEvent.count({ where: { requestId: id } })).toBe(1);
+    });
+
+    it('answers a repeated batch with the same request and no second event', async () => {
+      // The phone that sent its queue, lost the answers, and sends it again.
+      const { alpha, id } = await seedRequest(true);
+      const token = alpha.token.technician;
+      const batch = [comment('On my way'), move('in_progress'), move('done', 'Fixed')];
+
+      for (const event of batch) {
+        await post(token, id, event).expect(201);
+      }
+      const events = await prisma.requestEvent.count({ where: { requestId: id } });
+
+      for (const event of batch) {
+        const response = await post(token, id, event).expect(200);
+        expect((response.body as MaintenanceRequest).status).toBe('done');
+      }
+
+      expect(await prisma.requestEvent.count({ where: { requestId: id } })).toBe(events);
+    });
+
+    it('refuses a key already used on another request', async () => {
+      const { alpha, riverside, id } = await seedRequest(true);
+      const other = await create(alpha.token.manager, body(riverside.propertyId)).expect(201);
+      const event = comment('Hello');
+
+      await post(alpha.token.manager, id, event).expect(201);
+      const response = await post(alpha.token.manager, (other.body as MaintenanceRequest).id, event).expect(422);
+      expect(fieldsOf(response)).toEqual(['clientEventId']);
+    });
+
+    it('answers with the earlier event when a retry loses the race to the index', async () => {
+      // The same key twice at once: the test's send is held open, so the
+      // endpoint misses it in its lookup and waits on the unique index.
+      const { alpha, id } = await seedRequest(true);
+      const event = comment('On my way');
+
+      let inserted!: () => void;
+      const rowWritten = new Promise<void>((resolve) => (inserted = resolve));
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+
+      const first = prisma.$transaction(
+        async (tx) => {
+          await tx.requestEvent.create({
+            data: {
+              orgId: alpha.orgId,
+              requestId: id,
+              actorId: alpha.userId.technician,
+              type: 'comment',
+              note: event.note,
+              clientEventId: event.clientEventId,
+              occurredAt: new Date(),
+            },
+          });
+          inserted();
+          await released;
+        },
+        { timeout: 15_000 },
+      );
+
+      await rowWritten;
+      const second = post(alpha.token.technician, id, event).then((response) => response);
+
+      for (let tries = 0; ; tries += 1) {
+        const [{ waiting = 0n } = {}] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+          SELECT count(*) AS waiting FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query ILIKE '%INSERT INTO%request_events%'`;
+        if (waiting > 0n) break;
+        if (tries > 100) throw new Error('the endpoint never reached the index');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
+      release();
+      await first;
+      const response = await second;
+
+      expect(response.status).toBe(200);
+      expect(await prisma.requestEvent.count({ where: { requestId: id, type: 'comment' } })).toBe(1);
+    });
+
+    it('lets one of two simultaneous moves through and refuses the other', async () => {
+      const { alpha, id } = await seedRequest(true);
+
+      const responses = await Promise.all([
+        post(alpha.token.technician, id, move('in_progress')).then((response) => response),
+        post(alpha.token.manager, id, move('in_progress')).then((response) => response),
+      ]);
+
+      expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+      expect(await statusEvents(id)).toBe(1);
+    });
+
+    it('refuses a move whose status changed between its check and its write', async () => {
+      // Staged, as the key race in `creating` is: parallel requests mostly
+      // run one after the other, and then the second one is refused by the
+      // rule check (`same_status`) before it ever reaches the write. Here
+      // the test holds a status change open, so the endpoint reads the old
+      // status, passes the check, and has to wait on the row.
+      const { alpha, id } = await seedRequest(true);
+
+      let changed!: () => void;
+      const rowChanged = new Promise<void>((resolve) => (changed = resolve));
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+
+      const first = prisma.$transaction(
+        async (tx) => {
+          await tx.request.update({ where: { id }, data: { status: 'in_progress' } });
+          await tx.requestEvent.create({
+            data: {
+              orgId: alpha.orgId,
+              requestId: id,
+              actorId: alpha.userId.technician,
+              type: 'status_changed',
+              fromStatus: 'assigned',
+              toStatus: 'in_progress',
+              occurredAt: new Date(),
+            },
+          });
+          changed();
+          await released;
+        },
+        { timeout: 15_000 },
+      );
+
+      await rowChanged;
+      // `assigned → cancelled` is a manager's move, checked against the
+      // `assigned` the endpoint can still read.
+      const second = post(alpha.token.manager, id, move('cancelled')).then((response) => response);
+
+      for (let tries = 0; ; tries += 1) {
+        const [{ waiting = 0n } = {}] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+          SELECT count(*) AS waiting FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query ILIKE '%UPDATE%requests%'`;
+        if (waiting > 0n) break;
+        if (tries > 100) throw new Error('the endpoint never reached the row');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
+      release();
+      await first;
+      const response = await second;
+
+      expect(response.status).toBe(409);
+      expect(codeOf(response)).toBe('status_changed');
+
+      const after = await prisma.request.findUniqueOrThrow({ where: { id } });
+      expect(after.status).toBe('in_progress');
+      expect(after.closedAt).toBeNull();
+      expect(await statusEvents(id)).toBe(1);
+    });
+  });
 });

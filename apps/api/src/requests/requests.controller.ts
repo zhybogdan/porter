@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpStatus, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -13,6 +14,7 @@ import type { AuthenticatedUser } from '../auth/authenticated-request.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { etagOf } from '../common/concurrency/etag.js';
 import { ProblemDetail } from '../common/problem/problem-detail.response.js';
+import { CreateRequestEventDto } from './dto/create-request-event.dto.js';
 import { CreateRequestDto } from './dto/create-request.dto.js';
 import { ListRequestsQueryDto } from './dto/list-requests.dto.js';
 import { MaintenanceRequest, MaintenanceRequestPage } from './dto/maintenance-request.response.js';
@@ -95,6 +97,58 @@ export class RequestsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<MaintenanceRequestPage> {
     return this.requests.list(query, user);
+  }
+
+  /**
+   * Move a request to another status, or comment on it. Safe to retry: a
+   * second send with the same `clientEventId` writes nothing and answers
+   * with the request as it is.
+   */
+  @Post(':id/events')
+  @ApiCreatedResponse({
+    description: 'The event was written; the request with its history',
+    type: MaintenanceRequest,
+    headers: ETAG_HEADER,
+  })
+  @ApiOkResponse({
+    description:
+      'This caller already sent this `clientEventId` for this request: the request, no new event',
+    type: MaintenanceRequest,
+    headers: ETAG_HEADER,
+  })
+  @ApiBadRequestResponse({ description: 'The id is not a uuid', type: ProblemDetail })
+  @ApiNotFoundResponse({
+    description: 'No such request among those this caller may see',
+    type: ProblemDetail,
+  })
+  @ApiConflictResponse({
+    description:
+      'The move is refused. `code` says why: one of the transition rules ' +
+      '(`same_status`, `cancelled_is_final`, `not_allowed_for_role`, `not_own_request`, ' +
+      '`not_assignee`, `no_assignee`, `reason_required`), or `status_changed` when ' +
+      'another change landed first',
+    type: ProblemDetail,
+  })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'The body failed validation, `toStatus` or `note` is missing or out of place, ' +
+      'or the key was used for another request; `errors` names the field',
+    type: ProblemDetail,
+  })
+  async addEvent(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateRequestEventDto,
+    @Res({ passthrough: true }) response: Response,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<MaintenanceRequest> {
+    const { request, replayed } = await this.requests.addEvent(id, dto, user);
+
+    if (replayed) {
+      response.status(HttpStatus.OK);
+    }
+
+    response.setHeader('ETag', etagOf(request.updatedAt));
+    return request;
   }
 
   /** One request with its history. */

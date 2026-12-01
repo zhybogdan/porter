@@ -130,7 +130,7 @@ function toProblem(exception: unknown, instance: string): ProblemDetail {
 function detailOf(
   body: unknown,
   fallback: string,
-): Pick<ProblemDetail, 'detail' | 'errors'> {
+): Pick<ProblemDetail, 'detail' | 'errors' | 'code'> {
   if (typeof body === 'string') {
     return { detail: body };
   }
@@ -142,8 +142,13 @@ function detailOf(
       : undefined;
     const detail =
       typeof record['detail'] === 'string' ? record['detail'] : fallback;
+    const code = typeof record['code'] === 'string' ? record['code'] : undefined;
 
-    return errors ? { detail, errors } : { detail };
+    return {
+      detail,
+      ...(errors ? { errors } : {}),
+      ...(code ? { code } : {}),
+    };
   }
 
   return { detail: fallback };
