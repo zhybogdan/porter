@@ -1205,6 +1205,127 @@
         "tags": [
           "requests"
         ]
+      },
+      "get": {
+        "operationId": "RequestsController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "One status or several: `?status=open&status=assigned`. A list from the\nstart, so a kanban column for \"not started yet\" needs no second call,\nand so the parameter never has to change type later.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "assigned",
+                  "in_progress",
+                  "done",
+                  "cancelled"
+                ]
+              }
+            }
+          },
+          {
+            "name": "assignee",
+            "required": false,
+            "in": "query",
+            "description": "Only requests assigned to this user.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "property",
+            "required": false,
+            "in": "query",
+            "description": "Only requests in this building.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Words to find in the title or the description, any case. Taken\nliterally: `%` and `_` match themselves, not \"anything\".",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Omit for the first page; otherwise the `nextCursor` of the page before.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "How many rows to return, at most 100.",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of requests, without their history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceRequestPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The cursor could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed or expired access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter failed validation; `errors` names it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The requests this caller may see, newest first: a resident's own, a\ntechnician's assigned and self-filed, all of them for a manager. The\nfilters narrow that set and never widen it.",
+        "tags": [
+          "requests"
+        ]
       }
     },
     "/requests/{id}": {
@@ -2006,6 +2127,137 @@
           "clientRequestId",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "MaintenanceRequestSummary": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "locationKind": {
+            "enum": [
+              "unit",
+              "common_area",
+              "parking"
+            ],
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "plumbing",
+              "electrical",
+              "heating",
+              "appliances",
+              "common_areas",
+              "other"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "description": "A copy of where the events have taken it; `events` is the history.",
+            "enum": [
+              "open",
+              "assigned",
+              "in_progress",
+              "done",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "priority": {
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ],
+            "type": "string"
+          },
+          "assignedToId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "dueAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "closedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Set while the request is `done` or `cancelled`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "propertyId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "createdById": {
+            "type": "string"
+          },
+          "clientRequestId": {
+            "type": "string",
+            "description": "The key the client sent, so it can match the answer to its queue."
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "For display. To change the request, send the `ETag` as `If-Match`."
+          }
+        },
+        "required": [
+          "unitId",
+          "locationKind",
+          "category",
+          "description",
+          "status",
+          "priority",
+          "assignedToId",
+          "dueAt",
+          "closedAt",
+          "id",
+          "propertyId",
+          "title",
+          "createdById",
+          "clientRequestId",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "MaintenanceRequestPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaintenanceRequestSummary"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
         ]
       }
     }

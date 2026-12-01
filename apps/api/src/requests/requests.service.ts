@@ -1,14 +1,25 @@
 import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/authenticated-request.js';
+import {
+  afterCursor,
+  CURSOR_ORDER,
+  type CursorPage,
+  DEFAULT_PAGE_SIZE,
+  toPage,
+} from '../common/pagination/cursor.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { visibleProperties } from '../properties/property-visibility.js';
 import { stamped, TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
 import type { CreateRequestDto } from './dto/create-request.dto.js';
-import type { MaintenanceRequest } from './dto/maintenance-request.response.js';
+import type { ListRequestsQueryDto } from './dto/list-requests.dto.js';
+import type {
+  MaintenanceRequest,
+  MaintenanceRequestSummary,
+} from './dto/maintenance-request.response.js';
 import { visibleRequests } from './request-visibility.js';
 
 /** The columns a client is told about. Why a list: `PropertiesService`. */
-const VISIBLE = {
+const SUMMARY = {
   id: true,
   propertyId: true,
   unitId: true,
@@ -25,6 +36,11 @@ const VISIBLE = {
   clientRequestId: true,
   createdAt: true,
   updatedAt: true,
+} as const satisfies Prisma.RequestSelect;
+
+/** The summary and the history: what `GET /requests/:id` answers with. */
+const VISIBLE = {
+  ...SUMMARY,
   // Safe to follow: the events' foreign key carries `org_id`, so a request
   // that passed the tenant filter cannot have another company's events.
   events: {
@@ -43,6 +59,7 @@ const VISIBLE = {
 } as const satisfies Prisma.RequestSelect;
 
 type Row = Prisma.RequestGetPayload<{ select: typeof VISIBLE }>;
+type SummaryRow = Prisma.RequestGetPayload<{ select: typeof SUMMARY }>;
 
 export interface Created {
   request: MaintenanceRequest;
@@ -124,6 +141,43 @@ export class RequestsService {
 
       throw error;
     }
+  }
+
+  /**
+   * The requests this caller may see, newest first, narrowed by the filters.
+   *
+   * Every condition goes into one `AND` rather than being spread into one
+   * object. Visibility, the cursor and the text search each bring their own
+   * `OR`, and in a spread the last `OR` silently replaces the others: a
+   * technician's "assigned to me or filed by me" would vanish the moment a
+   * second page is asked for.
+   */
+  async list(
+    { cursor, limit = DEFAULT_PAGE_SIZE, status, assignee, property, q }: ListRequestsQueryDto,
+    user: AuthenticatedUser,
+  ): Promise<CursorPage<MaintenanceRequestSummary>> {
+    const rows = await this.db.request.findMany({
+      where: {
+        AND: [
+          // First, and never optional: the filters below can only take
+          // requests away from this set, never add to it.
+          visibleRequests(user),
+          afterCursor(cursor),
+          status ? { status: { in: status } } : {},
+          assignee ? { assignedToId: assignee } : {},
+          property ? { propertyId: property } : {},
+          q ? textSearch(q) : {},
+        ],
+      },
+      // By `created_at`, which never changes once written. Sorting by
+      // `updated_at` would let a request edited between two pages jump over
+      // the cursor: read twice, or not at all.
+      orderBy: [...CURSOR_ORDER],
+      take: limit + 1,
+      select: SUMMARY,
+    });
+
+    return toPage(rows.map(toSummary), limit);
   }
 
   /** One request, if the caller may see it; 404 otherwise. */
@@ -214,6 +268,27 @@ function fieldError(field: string, message: string): UnprocessableEntityExceptio
   });
 }
 
+/**
+ * Title or description containing `q`, any case, taken literally.
+ *
+ * Postgres `ILIKE` reads `%` as "any run of characters" and `_` as "any one
+ * character", and Prisma passes `contains` through without escaping them.
+ * Unescaped, a search for `100%` would also find "1000 litres", and a search
+ * for `%` alone would find everything. A backslash in front makes each one
+ * mean itself; the backslash is escaped first so it cannot escape anything
+ * the user did not type.
+ */
+function textSearch(q: string): Prisma.RequestWhereInput {
+  const literal = q.replace(/[\\%_]/g, (character) => `\\${character}`);
+
+  return {
+    OR: [
+      { title: { contains: literal, mode: 'insensitive' } },
+      { description: { contains: literal, mode: 'insensitive' } },
+    ],
+  };
+}
+
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
@@ -226,4 +301,9 @@ function isUniqueViolation(error: unknown): boolean {
  */
 function toResponse(row: Row): MaintenanceRequest {
   return row as MaintenanceRequest;
+}
+
+/** The same, for a row of the list. */
+function toSummary(row: SummaryRow): MaintenanceRequestSummary {
+  return row as MaintenanceRequestSummary;
 }

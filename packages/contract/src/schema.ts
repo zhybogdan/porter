@@ -232,7 +232,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The requests this caller may see, newest first: a resident's own, a
+         *     technician's assigned and self-filed, all of them for a manager. The
+         *     filters narrow that set and never widen it.
+         */
+        get: operations["RequestsController_list"];
         put?: never;
         /**
          * File a request. Safe to retry: a second send with the same
@@ -546,6 +551,48 @@ export interface components {
              * @description For display. To change the request, send the `ETag` as `If-Match`.
              */
             updatedAt: string;
+        };
+        MaintenanceRequestSummary: {
+            /** Format: uuid */
+            unitId: string | null;
+            /** @enum {string} */
+            locationKind: "unit" | "common_area" | "parking";
+            /** @enum {string} */
+            category: "plumbing" | "electrical" | "heating" | "appliances" | "common_areas" | "other";
+            description: string | null;
+            /**
+             * @description A copy of where the events have taken it; `events` is the history.
+             * @enum {string}
+             */
+            status: "open" | "assigned" | "in_progress" | "done" | "cancelled";
+            /** @enum {string} */
+            priority: "low" | "normal" | "high" | "urgent";
+            /** Format: uuid */
+            assignedToId: string | null;
+            /** Format: date-time */
+            dueAt: string | null;
+            /**
+             * Format: date-time
+             * @description Set while the request is `done` or `cancelled`.
+             */
+            closedAt: string | null;
+            id: string;
+            propertyId: string;
+            title: string;
+            createdById: string;
+            /** @description The key the client sent, so it can match the answer to its queue. */
+            clientRequestId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description For display. To change the request, send the `ETag` as `If-Match`.
+             */
+            updatedAt: string;
+        };
+        MaintenanceRequestPage: {
+            items: components["schemas"]["MaintenanceRequestSummary"][];
+            nextCursor: string | null;
         };
     };
     responses: never;
@@ -1428,6 +1475,73 @@ export interface operations {
                 };
             };
             /** @description The body failed validation; `errors` names the fields */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    RequestsController_list: {
+        parameters: {
+            query?: {
+                /**
+                 * @description One status or several: `?status=open&status=assigned`. A list from the
+                 *     start, so a kanban column for "not started yet" needs no second call,
+                 *     and so the parameter never has to change type later.
+                 */
+                status?: ("open" | "assigned" | "in_progress" | "done" | "cancelled")[];
+                /** @description Only requests assigned to this user. */
+                assignee?: string;
+                /** @description Only requests in this building. */
+                property?: string;
+                /**
+                 * @description Words to find in the title or the description, any case. Taken
+                 *     literally: `%` and `_` match themselves, not "anything".
+                 */
+                q?: string;
+                /** @description Omit for the first page; otherwise the `nextCursor` of the page before. */
+                cursor?: string;
+                /** @description How many rows to return, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of requests, without their history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceRequestPage"];
+                };
+            };
+            /** @description The cursor could not be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Missing, malformed or expired access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description A query parameter failed validation; `errors` names it */
             422: {
                 headers: {
                     [name: string]: unknown;

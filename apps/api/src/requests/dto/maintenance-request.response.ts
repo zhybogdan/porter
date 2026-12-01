@@ -37,12 +37,14 @@ export class MaintenanceRequestEvent {
 }
 
 /**
- * A maintenance request with its history. Named so because `Request` is what
- * every HTTP library already calls the thing a client sends.
+ * A maintenance request without its history: what a row of the list holds.
+ * The history stays out of the list because a page of twenty requests with
+ * every comment on each is a page nobody asked for; the card reads it from
+ * `GET /requests/:id`.
  *
  * No `orgId`, for the reason `Property` gives.
  */
-export class MaintenanceRequest {
+export class MaintenanceRequestSummary {
   id!: string;
   propertyId!: string;
 
@@ -86,8 +88,23 @@ export class MaintenanceRequest {
 
   /** For display. To change the request, send the `ETag` as `If-Match`. */
   updatedAt!: Date;
+}
 
+/**
+ * A maintenance request with its history. Named so because `Request` is what
+ * every HTTP library already calls the thing a client sends.
+ */
+export class MaintenanceRequest extends MaintenanceRequestSummary {
   /** Oldest first. */
   @ApiProperty({ type: [MaintenanceRequestEvent] })
   events!: MaintenanceRequestEvent[];
+}
+
+/** One page of the request list. `nextCursor` works as on `PropertyPage`. */
+export class MaintenanceRequestPage {
+  @ApiProperty({ type: [MaintenanceRequestSummary] })
+  items!: MaintenanceRequestSummary[];
+
+  @ApiProperty({ type: String, nullable: true })
+  nextCursor!: string | null;
 }

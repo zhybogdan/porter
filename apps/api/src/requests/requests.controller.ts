@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpStatus, Param, ParseUUIDPipe, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiCreatedResponse,
@@ -14,7 +14,8 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { etagOf } from '../common/concurrency/etag.js';
 import { ProblemDetail } from '../common/problem/problem-detail.response.js';
 import { CreateRequestDto } from './dto/create-request.dto.js';
-import { MaintenanceRequest } from './dto/maintenance-request.response.js';
+import { ListRequestsQueryDto } from './dto/list-requests.dto.js';
+import { MaintenanceRequest, MaintenanceRequestPage } from './dto/maintenance-request.response.js';
 import { RequestsService } from './requests.service.js';
 
 /** What the `ETag` header on a request says. */
@@ -75,6 +76,25 @@ export class RequestsController {
 
     response.setHeader('ETag', etagOf(request.updatedAt));
     return request;
+  }
+
+  /**
+   * The requests this caller may see, newest first: a resident's own, a
+   * technician's assigned and self-filed, all of them for a manager. The
+   * filters narrow that set and never widen it.
+   */
+  @Get()
+  @ApiOkResponse({ description: 'One page of requests, without their history', type: MaintenanceRequestPage })
+  @ApiBadRequestResponse({ description: 'The cursor could not be read', type: ProblemDetail })
+  @ApiUnprocessableEntityResponse({
+    description: 'A query parameter failed validation; `errors` names it',
+    type: ProblemDetail,
+  })
+  list(
+    @Query() query: ListRequestsQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<MaintenanceRequestPage> {
+    return this.requests.list(query, user);
   }
 
   /** One request with its history. */

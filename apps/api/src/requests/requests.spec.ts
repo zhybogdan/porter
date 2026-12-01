@@ -9,7 +9,10 @@ import { configureApp } from '../app.setup.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ROLES, type SeededOrg, seedOrg as seedOrgWith } from '../test/actors.js';
 import { truncateAll } from '../test/db.js';
-import type { MaintenanceRequest } from './dto/maintenance-request.response.js';
+import type {
+  MaintenanceRequest,
+  MaintenanceRequestPage,
+} from './dto/maintenance-request.response.js';
 
 interface Building {
   propertyId: string;
@@ -490,6 +493,227 @@ describe('requests endpoints', () => {
 
       await read(alpha.token.manager, randomUUID()).expect(404);
       await read(alpha.token.manager, 'not-a-uuid').expect(400);
+    });
+  });
+
+  describe('listing', () => {
+    function list(token: string, query: string = '') {
+      return request(server).get(`/requests${query}`).set('Authorization', `Bearer ${token}`);
+    }
+
+    function titlesOf(response: request.Response): string[] {
+      return (response.body as MaintenanceRequestPage).items.map((item) => item.title);
+    }
+
+    /** File a request through the API, so it has its `created` event. */
+    async function file(token: string, propertyId: string, title: string, unitId?: string, description?: string) {
+      const response = await create(token, body(propertyId, unitId, { title, description })).expect(201);
+      return (response.body as MaintenanceRequest).id;
+    }
+
+    async function assign(id: string, technicianId: string): Promise<void> {
+      await prisma.request.update({
+        where: { id },
+        data: { assignedToId: technicianId, status: 'assigned' },
+      });
+    }
+
+    /** A second technician in the same company, who needs no token here. */
+    async function otherTechnician(orgId: string): Promise<string> {
+      const user = await prisma.user.create({
+        data: {
+          orgId,
+          email: 'technician2@alpha.test',
+          passwordHash: 'not-a-real-hash',
+          role: 'technician',
+          fullName: 'Second technician',
+        },
+      });
+      return user.id;
+    }
+
+    /**
+     * One company with something for every role to see or not see, and a
+     * second company whose request nobody in the first may see.
+     */
+    async function seedScene() {
+      const alpha = await seedOrg('alpha');
+      const riverside = await seedBuilding(alpha.orgId, 'Riverside', '12B');
+      const hillside = await seedBuilding(alpha.orgId, 'Hillside');
+      await moveIn(alpha.orgId, riverside.unit['12B'] ?? '', alpha.userId.resident);
+      const secondTech = await otherTechnician(alpha.orgId);
+
+      await file(alpha.token.resident, riverside.propertyId, 'Resident tap', riverside.unit['12B']);
+      await file(alpha.token.technician, riverside.propertyId, 'Stair light');
+      const mine = await file(alpha.token.manager, hillside.propertyId, 'Lift noise');
+      const theirs = await file(alpha.token.manager, riverside.propertyId, 'Gate stuck');
+      await file(alpha.token.manager, hillside.propertyId, 'Roof leak');
+
+      await assign(mine, alpha.userId.technician);
+      await assign(theirs, secondTech);
+
+      const beta = await seedOrg('beta');
+      const elsewhere = await seedBuilding(beta.orgId, 'Elsewhere');
+      await file(beta.token.manager, elsewhere.propertyId, 'Beta boiler');
+
+      return { alpha, riverside, hillside, secondTech };
+    }
+
+    it('shows each role its own list of the same requests, newest first', async () => {
+      const { alpha } = await seedScene();
+
+      const expected = {
+        manager: ['Roof leak', 'Gate stuck', 'Lift noise', 'Stair light', 'Resident tap'],
+        technician: ['Lift noise', 'Stair light'],
+        resident: ['Resident tap'],
+      };
+
+      for (const role of ROLES) {
+        const response = await list(alpha.token[role]).expect(200);
+        expect(titlesOf(response), role).toEqual(expected[role]);
+        expect((response.body as MaintenanceRequestPage).nextCursor).toBeNull();
+      }
+    });
+
+    it('answers an anonymous caller with 401', async () => {
+      await request(server).get('/requests').expect(401);
+    });
+
+    it('leaves the history out of the list', async () => {
+      const { alpha } = await seedScene();
+
+      const response = await list(alpha.token.manager, '?limit=1').expect(200);
+      const [first] = (response.body as MaintenanceRequestPage).items;
+
+      expect(first).toBeDefined();
+      expect(first).not.toHaveProperty('events');
+      expect(first).toHaveProperty('status');
+    });
+
+    it('never widens what a caller sees with a filter', async () => {
+      const { alpha, riverside, secondTech } = await seedScene();
+
+      // Another technician's work: an empty page, not their requests.
+      await list(alpha.token.technician, `?assignee=${secondTech}`)
+        .expect(200)
+        .then((response) => expect(titlesOf(response)).toEqual([]));
+
+      // A resident asking for a technician's or a building's requests sees
+      // only their own among them.
+      await list(alpha.token.resident, `?assignee=${alpha.userId.technician}`)
+        .expect(200)
+        .then((response) => expect(titlesOf(response)).toEqual([]));
+      await list(alpha.token.resident, `?property=${riverside.propertyId}`)
+        .expect(200)
+        .then((response) => expect(titlesOf(response)).toEqual(['Resident tap']));
+
+      // A building where the technician has one visible request of three.
+      await list(alpha.token.technician, `?property=${riverside.propertyId}`)
+        .expect(200)
+        .then((response) => expect(titlesOf(response)).toEqual(['Stair light']));
+    });
+
+    it('narrows by status, one or several, by assignee and by building', async () => {
+      const { alpha, hillside, secondTech } = await seedScene();
+      const token = alpha.token.manager;
+
+      expect(titlesOf(await list(token, '?status=assigned').expect(200))).toEqual([
+        'Gate stuck',
+        'Lift noise',
+      ]);
+      expect(titlesOf(await list(token, '?status=open&status=assigned').expect(200))).toHaveLength(5);
+      expect(titlesOf(await list(token, '?status=done').expect(200))).toEqual([]);
+      expect(titlesOf(await list(token, `?assignee=${secondTech}`).expect(200))).toEqual([
+        'Gate stuck',
+      ]);
+      expect(titlesOf(await list(token, `?property=${hillside.propertyId}`).expect(200))).toEqual([
+        'Roof leak',
+        'Lift noise',
+      ]);
+      expect(
+        titlesOf(await list(token, `?property=${hillside.propertyId}&status=open`).expect(200)),
+      ).toEqual(['Roof leak']);
+    });
+
+    it('refuses filters it cannot read with 422', async () => {
+      const alpha = await seedOrg('alpha');
+      const token = alpha.token.manager;
+
+      for (const query of ['?status=closed', '?assignee=nobody', '?property=12', '?q=%20%20', '?limit=0']) {
+        const response = await list(token, query).expect(422);
+        expect(fieldsOf(response).length, query).toBeGreaterThan(0);
+      }
+
+      await list(token, '?cursor=not-a-cursor').expect(400);
+    });
+
+    it('finds words in the title or description, in any case', async () => {
+      const alpha = await seedOrg('alpha');
+      const riverside = await seedBuilding(alpha.orgId, 'Riverside');
+      const token = alpha.token.manager;
+
+      await file(token, riverside.propertyId, 'Kitchen TAP drips');
+      await file(token, riverside.propertyId, 'Noise upstairs', undefined, 'Somebody left the tap running');
+      await file(token, riverside.propertyId, 'Broken lamp');
+
+      expect(titlesOf(await list(token, '?q=tap').expect(200))).toEqual([
+        'Noise upstairs',
+        'Kitchen TAP drips',
+      ]);
+    });
+
+    it('takes % and _ and \\ as themselves, not as patterns', async () => {
+      const alpha = await seedOrg('alpha');
+      const riverside = await seedBuilding(alpha.orgId, 'Riverside');
+      const token = alpha.token.manager;
+
+      await file(token, riverside.propertyId, 'Boiler at 100% load');
+      await file(token, riverside.propertyId, 'Boiler at 1000 litres');
+      await file(token, riverside.propertyId, 'Panel A_1 tripped');
+      await file(token, riverside.propertyId, 'Panel AX1 tripped');
+      await file(token, riverside.propertyId, 'Path C:\\pump');
+
+      const search = (q: string) => list(token, `?q=${encodeURIComponent(q)}`).expect(200);
+
+      expect(titlesOf(await search('100%'))).toEqual(['Boiler at 100% load']);
+      expect(titlesOf(await search('%'))).toEqual(['Boiler at 100% load']);
+      expect(titlesOf(await search('A_1'))).toEqual(['Panel A_1 tripped']);
+      expect(titlesOf(await search('_'))).toEqual(['Panel A_1 tripped']);
+      expect(titlesOf(await search('C:\\p'))).toEqual(['Path C:\\pump']);
+    });
+
+    it('pages through a technician’s requests without losing who may see them', async () => {
+      // The trap: visibility and the cursor are both an `OR`. Merged into one
+      // object, the cursor's would replace the technician's, and page two
+      // would show everybody's requests.
+      const alpha = await seedOrg('alpha');
+      const riverside = await seedBuilding(alpha.orgId, 'Riverside');
+      const token = alpha.token.technician;
+
+      const titles: string[] = [];
+      for (let index = 1; index <= 7; index += 1) {
+        const title = `Job ${index}`;
+        const id = await file(alpha.token.manager, riverside.propertyId, title);
+        if (index % 2 === 1) {
+          await assign(id, alpha.userId.technician);
+          titles.unshift(title);
+        }
+      }
+
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      let pages = 0;
+
+      do {
+        const query: string = `?limit=2${cursor ? `&cursor=${cursor}` : ''}`;
+        const page = (await list(token, query).expect(200)).body as MaintenanceRequestPage;
+        seen.push(...page.items.map((item) => item.title));
+        cursor = page.nextCursor;
+        pages += 1;
+      } while (cursor !== null && pages < 10);
+
+      expect(seen).toEqual(titles);
+      expect(pages).toBe(2);
     });
   });
 });
