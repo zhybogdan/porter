@@ -43,6 +43,14 @@ export class ProblemDetail {
 
   @ApiPropertyOptional({ type: [ProblemFieldError] })
   errors?: ProblemFieldError[];
+
+  /**
+   * Why, as a word a client can branch on, where the status alone does not
+   * say: `not_assignee`, `status_changed`. `detail` is for people and may be
+   * reworded; this may not.
+   */
+  @ApiPropertyOptional({ example: 'status_changed' })
+  code?: string;
 }
 
 export const PROBLEM_CONTENT_TYPE = 'application/problem+json';

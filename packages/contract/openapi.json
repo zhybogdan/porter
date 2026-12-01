@@ -1328,6 +1328,123 @@
         ]
       }
     },
+    "/requests/{id}/events": {
+      "post": {
+        "operationId": "RequestsController_addEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequestEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "This caller already sent this `clientEventId` for this request: the request, no new event",
+            "headers": {
+              "ETag": {
+                "description": "This version of the request. Send it back as `If-Match` to change it",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceRequest"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The event was written; the request with its history",
+            "headers": {
+              "ETag": {
+                "description": "This version of the request. Send it back as `If-Match` to change it",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a uuid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed or expired access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request among those this caller may see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The move is refused. `code` says why: one of the transition rules (`same_status`, `cancelled_is_final`, `not_allowed_for_role`, `not_own_request`, `not_assignee`, `no_assignee`, `reason_required`), or `status_changed` when another change landed first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body failed validation, `toStatus` or `note` is missing or out of place, or the key was used for another request; `errors` names the field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Move a request to another status, or comment on it. Safe to retry: a\nsecond send with the same `clientEventId` writes nothing and answers\nwith the request as it is.",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/requests/{id}": {
       "get": {
         "operationId": "RequestsController_byId",
@@ -1531,6 +1648,11 @@
             "items": {
               "$ref": "#/components/schemas/ProblemFieldError"
             }
+          },
+          "code": {
+            "type": "string",
+            "description": "Why, as a word a client can branch on, where the status alone does not\nsay: `not_assignee`, `status_changed`. `detail` is for people and may be\nreworded; this may not.",
+            "example": "status_changed"
           }
         },
         "required": [
@@ -2258,6 +2380,43 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "CreateRequestEventDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "status_changed",
+              "comment"
+            ],
+            "type": "string"
+          },
+          "toStatus": {
+            "description": "Where to move the request. With `status_changed` only.",
+            "enum": [
+              "open",
+              "assigned",
+              "in_progress",
+              "done",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "clientEventId": {
+            "type": "string",
+            "description": "Generated by the client once per event and sent again unchanged on every\nretry. A retry with a key this caller has used is answered with the\nrequest as it is, without a second event.",
+            "format": "uuid"
+          },
+          "note": {
+            "type": "string",
+            "description": "The comment, or what the actor says about the move. Required on a\ncomment and on a move out of `done`.",
+            "maxLength": 5000
+          }
+        },
+        "required": [
+          "type",
+          "clientEventId"
         ]
       }
     }

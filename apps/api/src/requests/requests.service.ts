@@ -1,4 +1,10 @@
-import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/authenticated-request.js';
 import {
   afterCursor,
@@ -11,11 +17,17 @@ import { Prisma } from '../generated/prisma/client.js';
 import { visibleProperties } from '../properties/property-visibility.js';
 import { stamped, TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
 import type { CreateRequestDto } from './dto/create-request.dto.js';
+import type { CreateRequestEventDto } from './dto/create-request-event.dto.js';
 import type { ListRequestsQueryDto } from './dto/list-requests.dto.js';
 import type {
   MaintenanceRequest,
   MaintenanceRequestSummary,
 } from './dto/maintenance-request.response.js';
+import {
+  checkTransition,
+  type RequestStatus,
+  type TransitionRefusal,
+} from './request-transitions.js';
 import { visibleRequests } from './request-visibility.js';
 
 /** The columns a client is told about. Why a list: `PropertiesService`. */
@@ -60,6 +72,27 @@ const VISIBLE = {
 
 type Row = Prisma.RequestGetPayload<{ select: typeof VISIBLE }>;
 type SummaryRow = Prisma.RequestGetPayload<{ select: typeof SUMMARY }>;
+
+/** What each refusal of `checkTransition` tells a person. The code tells the client. */
+const REFUSALS: Record<TransitionRefusal, string> = {
+  same_status: 'The request already has this status',
+  cancelled_is_final: 'A cancelled request cannot change status; file a new one',
+  not_allowed_for_role: 'Your role cannot make this move',
+  not_own_request: 'Only the resident who filed the request can do this',
+  not_assignee: 'Only the technician assigned to the request can do this',
+  no_assignee: 'Assign a technician first',
+  reason_required: 'Say why the request is taken back from done',
+};
+
+/** Statuses that close a request; `closed_at` is set exactly while in one. */
+const CLOSED: ReadonlySet<RequestStatus> = new Set(['done', 'cancelled']);
+
+/** What the request looks like to the status check, read just before it. */
+interface StatusFacts {
+  status: string;
+  createdById: string;
+  assignedToId: string | null;
+}
 
 export interface Created {
   request: MaintenanceRequest;
@@ -180,6 +213,174 @@ export class RequestsService {
     return toPage(rows.map(toSummary), limit);
   }
 
+  /**
+   * Write one event: a status change or a comment. Safe to retry, by
+   * `clientEventId`, as `create` is by `clientRequestId`.
+   *
+   * A status change is a read, a check, and a write that holds only if the
+   * read is still true. The rule is checked against the status read here;
+   * the update then says "from that status", so if another change landed in
+   * between, it matches no row and this one is refused instead of being
+   * applied on top of a status it was never checked against.
+   */
+  async addEvent(
+    requestId: string,
+    dto: CreateRequestEventDto,
+    user: AuthenticatedUser,
+  ): Promise<Created> {
+    const earlier = await this.eventByKey(dto.clientEventId, user);
+    if (earlier) {
+      return this.replay(earlier, requestId, user);
+    }
+
+    const current = await this.db.request.findFirst({
+      where: { id: requestId, ...visibleRequests(user) },
+      select: { status: true, createdById: true, assignedToId: true },
+    });
+
+    if (!current) {
+      throw new NotFoundException({ detail: 'Request not found' });
+    }
+
+    // An empty or all-space note is no note: `trimmed` has already made it ''.
+    const note = dto.note === '' ? undefined : dto.note;
+
+    try {
+      if (dto.type === 'comment') {
+        await this.comment(requestId, note, dto, user);
+      } else {
+        await this.changeStatus(requestId, current, note, dto, user);
+      }
+    } catch (error) {
+      // The same key sent twice at once: both missed `eventByKey`, and the
+      // unique index let one through. Answer the other with the winner's.
+      if (isUniqueViolation(error)) {
+        const winner = await this.eventByKey(dto.clientEventId, user);
+        if (winner) {
+          return this.replay(winner, requestId, user);
+        }
+      }
+
+      throw error;
+    }
+
+    return { request: await this.byId(requestId, user), replayed: false };
+  }
+
+  private async comment(
+    requestId: string,
+    note: string | undefined,
+    dto: CreateRequestEventDto,
+    user: AuthenticatedUser,
+  ): Promise<void> {
+    if (dto.toStatus !== undefined) {
+      throw fieldError('toStatus', 'is only for type status_changed');
+    }
+    if (note === undefined) {
+      throw fieldError('note', 'is required on a comment');
+    }
+
+    // The request row does not change, so neither does `updated_at`: the
+    // ETag is the version of what PATCH edits, and a resident's comment
+    // should not make the manager's open edit form stale.
+    await this.db.requestEvent.create({
+      data: eventData(requestId, dto, user, { type: 'comment', note }),
+    });
+  }
+
+  private async changeStatus(
+    requestId: string,
+    current: StatusFacts,
+    note: string | undefined,
+    dto: CreateRequestEventDto,
+    user: AuthenticatedUser,
+  ): Promise<void> {
+    const to = dto.toStatus;
+    if (to === undefined) {
+      throw fieldError('toStatus', 'is required on type status_changed');
+    }
+
+    // The CHECK on `requests.status` is what makes this cast true.
+    const from = current.status as RequestStatus;
+
+    const verdict = checkTransition({
+      role: user.role,
+      from,
+      to,
+      actorCreatedRequest: current.createdById === user.id,
+      actorIsAssignee: current.assignedToId === user.id,
+      hasAssignee: current.assignedToId !== null,
+      note,
+    });
+
+    if (!verdict.allowed) {
+      // 409, not 403, even for "your role cannot": the same move may be
+      // allowed from another status, so the refusal is about the request's
+      // state as much as about the caller, and the code says which.
+      throw new ConflictException({ detail: REFUSALS[verdict.reason], code: verdict.reason });
+    }
+
+    await this.db.$transaction(async (tx) => {
+      const now = new Date();
+
+      // The cashier: the row changes only if it still says `from`. Two moves
+      // that read the same status both get here; the database lets one
+      // update touch the row at a time, the first one changes the status,
+      // and the second one's `where` then matches nothing.
+      const { count } = await tx.request.updateMany({
+        where: { id: requestId, status: from },
+        data: {
+          status: to,
+          closedAt: CLOSED.has(to) ? now : null,
+          updatedAt: now,
+        },
+      });
+
+      if (count === 0) {
+        // Thrown inside the transaction, so nothing of this move stays.
+        throw new ConflictException({
+          detail: 'The request changed status since it was read; read it again',
+          code: 'status_changed',
+        });
+      }
+
+      await tx.requestEvent.create({
+        data: eventData(requestId, dto, user, {
+          type: 'status_changed',
+          fromStatus: from,
+          toStatus: to,
+          note: note ?? null,
+        }),
+      });
+    });
+  }
+
+  private eventByKey(
+    clientEventId: string,
+    user: AuthenticatedUser,
+  ): Promise<{ requestId: string } | null> {
+    // By actor as well as key, for the reason `byKey` gives.
+    return this.db.requestEvent.findFirst({
+      where: { actorId: user.id, clientEventId },
+      select: { requestId: true },
+    });
+  }
+
+  /** The answer to a key already used: the request as it is now. */
+  private async replay(
+    earlier: { requestId: string },
+    requestId: string,
+    user: AuthenticatedUser,
+  ): Promise<Created> {
+    if (earlier.requestId !== requestId) {
+      // A client bug, not a retry: one key, two requests. Answering with the
+      // other request would put it on the wrong screen.
+      throw fieldError('clientEventId', 'was already used for another request');
+    }
+
+    return { request: await this.byId(requestId, user), replayed: true };
+  }
+
   /** One request, if the caller may see it; 404 otherwise. */
   async byId(id: string, user: AuthenticatedUser): Promise<MaintenanceRequest> {
     const row = await this.db.request.findFirst({
@@ -287,6 +488,29 @@ function textSearch(q: string): Prisma.RequestWhereInput {
       { description: { contains: literal, mode: 'insensitive' } },
     ],
   };
+}
+
+/** An event written by a client: its key, and the server's clock for now. */
+function eventData(
+  requestId: string,
+  dto: CreateRequestEventDto,
+  user: AuthenticatedUser,
+  event: Pick<
+    Prisma.RequestEventUncheckedCreateInput,
+    'type' | 'fromStatus' | 'toStatus' | 'note'
+  >,
+): Prisma.RequestEventUncheckedCreateInput {
+  const now = new Date();
+
+  return stamped<Prisma.RequestEventUncheckedCreateInput>({
+    requestId,
+    actorId: user.id,
+    clientEventId: dto.clientEventId,
+    ...event,
+    // A phone's own `occurredAt` arrives on week 5.
+    occurredAt: now,
+    receivedAt: now,
+  });
 }
 
 function isUniqueViolation(error: unknown): boolean {
