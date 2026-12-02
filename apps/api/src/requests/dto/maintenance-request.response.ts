@@ -26,6 +26,13 @@ export class MaintenanceRequestEvent {
 
   actorId!: string;
 
+  /**
+   * On an `assigned` event: the technician put on, or `null` when the
+   * technician was taken off. Always `null` on other events.
+   */
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  assigneeId!: string | null;
+
   @ApiProperty({ type: String, nullable: true })
   note!: string | null;
 

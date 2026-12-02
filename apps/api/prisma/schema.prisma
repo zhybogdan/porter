@@ -60,7 +60,9 @@ model User {
 
   requestsCreated  Request[]      @relation("RequestCreatedBy")
   requestsAssigned Request[]      @relation("RequestAssignedTo")
-  requestEvents    RequestEvent[]
+  requestEvents    RequestEvent[] @relation("RequestEventActor")
+  /// Events that assigned a request to this technician.
+  assignedInEvents RequestEvent[] @relation("RequestEventAssignee")
 
   /// Not a second way to identify a user: `id` alone already does that. This
   /// pair exists to be pointed at. A residency names a unit and a user and
@@ -370,6 +372,12 @@ model RequestEvent {
   fromStatus String? @map("from_status")
   toStatus   String? @map("to_status")
   note       String?
+  /// Who the request was assigned to, on an `assigned` event only. Null
+  /// there means the technician was taken off. The request's own
+  /// `assigned_to` is the copy; this is the fact, so "the manager reassigned
+  /// it while the technician was closing it offline" stays in the history
+  /// after the copy has moved on (added 02.12.2026, step 31).
+  assigneeId String? @map("assignee_id") @db.Uuid
 
   /// When it happened on the device. Taken from the client, because a
   /// technician offline in a basement closes the request at 14:00 and syncs
@@ -385,9 +393,15 @@ model RequestEvent {
   clientEventId String? @map("client_event_id") @db.Uuid
 
   request Request @relation(fields: [requestId, orgId], references: [id, orgId], onDelete: Cascade)
-  actor   User    @relation(fields: [actorId, orgId], references: [id, orgId], onDelete: Restrict)
+  actor    User    @relation("RequestEventActor", fields: [actorId, orgId], references: [id, orgId], onDelete: Restrict)
+  /// With `org_id`, for the rule of step 20: an assignee from another
+  /// company cannot be written even by a bug in the service.
+  assignee User?   @relation("RequestEventAssignee", fields: [assigneeId, orgId], references: [id, orgId], onDelete: Restrict)
 
   @@unique([actorId, clientEventId])
+  /// For the Restrict above: removing a user looks here first, and without
+  /// an index that look reads every event of every company.
+  @@index([assigneeId])
   /// The feed of one request, in order.
   @@index([requestId, occurredAt])
   @@index([orgId])

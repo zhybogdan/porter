@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  PreconditionFailedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/authenticated-request.js';
@@ -19,6 +20,7 @@ import { stamped, TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
 import type { CreateRequestDto } from './dto/create-request.dto.js';
 import type { CreateRequestEventDto } from './dto/create-request-event.dto.js';
 import type { ListRequestsQueryDto } from './dto/list-requests.dto.js';
+import type { UpdateRequestDto } from './dto/update-request.dto.js';
 import type {
   MaintenanceRequest,
   MaintenanceRequestSummary,
@@ -62,6 +64,7 @@ const VISIBLE = {
       fromStatus: true,
       toStatus: true,
       actorId: true,
+      assigneeId: true,
       note: true,
       occurredAt: true,
       receivedAt: true,
@@ -92,6 +95,17 @@ interface StatusFacts {
   status: string;
   createdById: string;
   assignedToId: string | null;
+}
+
+/** An assignment worked out before the write: who, and where the status goes. */
+interface Assignment {
+  from: RequestStatus;
+  /** The technician put on, or null when taken off. */
+  to: string | null;
+  /** The status after: `assigned` with a technician, `open` without. */
+  status: RequestStatus;
+  /** False when the status is already that, e.g. one technician swapped for another. */
+  moves: boolean;
 }
 
 export interface Created {
@@ -353,6 +367,158 @@ export class RequestsService {
         }),
       });
     });
+  }
+
+  /**
+   * Change what the office decides: who does the work, how urgent it is, by
+   * when. Managers only; the controller says so.
+   *
+   * Priority and date are plain fields. The technician is a fact the history
+   * keeps: an assignment writes an `assigned` event, and moves the status
+   * with it in the same transaction (decided 02.12.2026), so the manager
+   * never has to assign and then, separately, mark the request assigned.
+   *
+   * The whole write holds only on the version the caller read, as on
+   * properties: `If-Match`, checked by the database while it writes.
+   */
+  async update(
+    requestId: string,
+    dto: UpdateRequestDto,
+    versions: Date[],
+    user: AuthenticatedUser,
+  ): Promise<MaintenanceRequest> {
+    if (Object.values(dto).every((value) => value === undefined)) {
+      // Not a harmless no-op, for the reason `PropertiesService.update` gives.
+      throw new UnprocessableEntityException({ detail: 'Send at least one field to change' });
+    }
+
+    const current = await this.db.request.findFirst({
+      where: { id: requestId, ...visibleRequests(user) },
+      select: { status: true, assignedToId: true },
+    });
+
+    if (!current) {
+      throw new NotFoundException({ detail: 'Request not found' });
+    }
+
+    // Naming the technician already there changes nothing and writes no
+    // event: a form that sends every field back must not fill the history
+    // with assignments that did not happen.
+    const assignment =
+      dto.assignedToId !== undefined && dto.assignedToId !== current.assignedToId
+        ? await this.planAssignment(current, dto.assignedToId, user)
+        : null;
+
+    await this.db.$transaction(async (tx) => {
+      const now = new Date();
+
+      const { count } = await tx.request.updateMany({
+        where: {
+          id: requestId,
+          updatedAt: { in: versions },
+          // The status the assignment was planned from. Any status change
+          // moves `updated_at` too, so the version alone would catch it;
+          // said here as well, so the rule the plan was checked against is
+          // the rule the write holds to, whatever else changes later.
+          ...(assignment ? { status: assignment.from } : {}),
+        },
+        data: {
+          ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
+          ...(dto.dueAt !== undefined
+            ? { dueAt: dto.dueAt === null ? null : new Date(dto.dueAt) }
+            : {}),
+          ...(assignment ? { assignedToId: assignment.to, status: assignment.status } : {}),
+          updatedAt: now,
+        },
+      });
+
+      if (count === 0) {
+        // The row was there a moment ago and no endpoint deletes requests,
+        // so it is the version that no longer matches. Thrown inside the
+        // transaction, so no event of this change stays.
+        throw new PreconditionFailedException({
+          detail: 'The request changed since the ETag you sent; read it again and retry',
+        });
+      }
+
+      if (assignment) {
+        await tx.requestEvent.create({
+          data: stamped<Prisma.RequestEventUncheckedCreateInput>({
+            requestId,
+            actorId: user.id,
+            type: 'assigned',
+            assigneeId: assignment.to,
+            // Both or neither, as the CHECK in migration
+            // 20261202104226_request_event_assignee requires.
+            fromStatus: assignment.moves ? assignment.from : null,
+            toStatus: assignment.moves ? assignment.status : null,
+            // From the web, online: the server's clock is the moment.
+            occurredAt: now,
+            receivedAt: now,
+          }),
+        });
+      }
+    });
+
+    return this.byId(requestId, user);
+  }
+
+  /**
+   * What an assignment does to the status, checked before anything is
+   * written. A technician on means `assigned`, nobody on means `open`; the
+   * move between the two goes through `checkTransition` like any other, so
+   * the rule of who may move what lives in one place.
+   */
+  private async planAssignment(
+    current: Pick<StatusFacts, 'status' | 'assignedToId'>,
+    to: string | null,
+    user: AuthenticatedUser,
+  ): Promise<Assignment> {
+    // The CHECK on `requests.status` is what makes this cast true.
+    const from = current.status as RequestStatus;
+
+    if (CLOSED.has(from)) {
+      // The history of a finished request says who finished it. Reassigning
+      // it afterwards would make that the name of somebody who never came.
+      throw new ConflictException({
+        detail: 'A done or cancelled request keeps its technician',
+        code: 'request_closed',
+      });
+    }
+
+    if (to !== null) {
+      // The tenant scope narrows this to the caller's company, so a
+      // technician of another one is simply not found. The composite key on
+      // `assigned_to` would refuse them too, but as a 500.
+      const technician = await this.db.user.findFirst({
+        where: { id: to, role: 'technician' },
+        select: { id: true },
+      });
+
+      if (!technician) {
+        throw fieldError('assignedToId', 'must name a technician of your organization');
+      }
+    }
+
+    const status: RequestStatus = to === null ? 'open' : 'assigned';
+    const moves = from !== status;
+
+    if (moves) {
+      const verdict = checkTransition({
+        role: user.role,
+        from,
+        to: status,
+        actorCreatedRequest: false,
+        actorIsAssignee: false,
+        hasAssignee: to !== null,
+      });
+
+      if (!verdict.allowed) {
+        throw new ConflictException({ detail: REFUSALS[verdict.reason], code: verdict.reason });
+      }
+    }
+
+    return { from, to, status, moves };
   }
 
   private eventByKey(

@@ -1,10 +1,26 @@
-import { Body, Controller, Get, HttpStatus, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiHeader,
   ApiNotFoundResponse,
   ApiOkResponse,
+  ApiPreconditionFailedResponse,
+  ApiResponse,
   ApiTags,
   ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
@@ -12,11 +28,13 @@ import {
 import type { Response } from 'express';
 import type { AuthenticatedUser } from '../auth/authenticated-request.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { etagOf } from '../common/concurrency/etag.js';
+import { etagOf, requiredVersions } from '../common/concurrency/etag.js';
+import { Roles } from '../auth/roles.decorator.js';
 import { ProblemDetail } from '../common/problem/problem-detail.response.js';
 import { CreateRequestEventDto } from './dto/create-request-event.dto.js';
 import { CreateRequestDto } from './dto/create-request.dto.js';
 import { ListRequestsQueryDto } from './dto/list-requests.dto.js';
+import { UpdateRequestDto } from './dto/update-request.dto.js';
 import { MaintenanceRequest, MaintenanceRequestPage } from './dto/maintenance-request.response.js';
 import { RequestsService } from './requests.service.js';
 
@@ -29,8 +47,9 @@ const ETAG_HEADER = {
 };
 
 /**
- * Maintenance requests. No `@Roles`: every role files and reads, and who
- * sees which request is narrowed in the service, by the query itself.
+ * Maintenance requests. Every role files and reads, so `@Roles` stands on
+ * the PATCH alone; who sees which request is narrowed in the service, by the
+ * query itself.
  */
 @ApiTags('requests')
 @ApiUnauthorizedResponse({
@@ -147,6 +166,66 @@ export class RequestsController {
       response.status(HttpStatus.OK);
     }
 
+    response.setHeader('ETag', etagOf(request.updatedAt));
+    return request;
+  }
+
+  /**
+   * Assign, set the priority or the due date. Managers only, and only on the
+   * version the caller read. The status is not here: it moves by events, and
+   * by an assignment as a side effect.
+   */
+  @Roles('manager')
+  @Patch(':id')
+  @ApiHeader({
+    name: 'If-Match',
+    required: true,
+    description: 'The `ETag` from the last read or change of this request',
+  })
+  @ApiOkResponse({
+    description: 'The request after the change, with its history',
+    type: MaintenanceRequest,
+    headers: ETAG_HEADER,
+  })
+  @ApiBadRequestResponse({
+    description: 'The id is not a uuid, or If-Match is not a list of entity tags',
+    type: ProblemDetail,
+  })
+  @ApiForbiddenResponse({ description: 'Signed in, but not as a manager', type: ProblemDetail })
+  @ApiNotFoundResponse({
+    description: 'No such request in the caller’s organization',
+    type: ProblemDetail,
+  })
+  @ApiConflictResponse({
+    description:
+      'The assignment is refused: `request_closed` on a done or cancelled request, ' +
+      'or a transition rule by its `code`',
+    type: ProblemDetail,
+  })
+  @ApiPreconditionFailedResponse({
+    description: 'The request changed since that ETag was issued. Read it again and retry',
+    type: ProblemDetail,
+  })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'The body failed validation, changes nothing, or names somebody who is not a ' +
+      'technician of this organization; `errors` names the field',
+    type: ProblemDetail,
+  })
+  @ApiResponse({
+    status: HttpStatus.PRECONDITION_REQUIRED,
+    description: 'If-Match is missing, or is `*`, which names no version',
+    type: ProblemDetail,
+  })
+  async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Body() dto: UpdateRequestDto,
+    @Res({ passthrough: true }) response: Response,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<MaintenanceRequest> {
+    const versions = requiredVersions(ifMatch);
+    const request = await this.requests.update(id, dto, versions, user);
     response.setHeader('ETag', etagOf(request.updatedAt));
     return request;
   }
