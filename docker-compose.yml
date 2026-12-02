@@ -1,5 +1,10 @@
 # Local development only. Nothing here is meant to run in production:
 # production is Neon for Postgres, Fly.io for the api and Vercel for the web.
+#
+# Every port is published on 127.0.0.1 only. The passwords here are in a
+# public repository, and a bare "5432:5432" listens on every interface: on a
+# shared network anyone could sign in with them. Bound to loopback, the
+# services are reachable from this machine and nowhere else.
 name: porter
 
 services:
@@ -13,7 +18,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
       POSTGRES_DB: ${POSTGRES_DB:?copy .env.example to .env}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       # Postgres 18 moved PGDATA to /var/lib/postgresql/18/docker and declares
       # the volume one level up. Mounting the old /var/lib/postgresql/data
@@ -33,6 +38,41 @@ services:
       retries: 10
       start_period: 10s
 
+  # S3-compatible object storage for attachments. Production is Cloudflare R2;
+  # the api speaks S3 to both and only the endpoint and keys differ.
+  #
+  # MinIO stopped publishing images in October 2025 and archived its
+  # repository in April 2026, so minio/minio is gone from Docker Hub. This is
+  # Chainguard's build of the same server. Their free tier serves `latest`
+  # only, so the image is pinned by digest: a compose file that pulls
+  # whatever `latest` is today is not the setup the tests passed on.
+  #
+  # One instance for development and tests: the suite uses its own bucket,
+  # `porter-attachments-test`, and refuses any other. The api never creates
+  # buckets (on R2 its key has no right to); `pnpm db:setup` and the suite's
+  # global setup do.
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:3d31f083d667321d205e35b7aa3cb924677b65428b52843d158a38c2a204070a
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY_ID:?copy .env.example to .env}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_ACCESS_KEY:?copy .env.example to .env}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+      # The web console, for looking at what landed in a bucket.
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      # `mc` ships in the image and asks the server's own health endpoint;
+      # the image has no curl.
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
   # The integration suite truncates tables, so it never points at the
   # development database. Behind a profile: `docker compose up` does not start
   # it, `docker compose --profile test up -d --wait postgres-test` does.
@@ -44,7 +84,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
       POSTGRES_DB: ${POSTGRES_DB:?copy .env.example to .env}
     ports:
-      - "${POSTGRES_TEST_PORT:-5433}:5432"
+      - "127.0.0.1:${POSTGRES_TEST_PORT:-5433}:5432"
     # Data on tmpfs: it lives in memory, dies with the container and never
     # needs cleaning up. A test database with a volume is a test database that
     # eventually holds yesterday's rows.
@@ -59,3 +99,4 @@ services:
 
 volumes:
   db-data:
+  minio-data:

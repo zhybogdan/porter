@@ -31,7 +31,8 @@ corepack enable pnpm
 pnpm install
 ```
 
-Postgres runs in docker. Copy the env file first: compose has no fallback
+Postgres and MinIO (S3-compatible storage for attachments) run in docker.
+Copy the env file first: compose has no fallback
 credentials and will refuse to start without it.
 
 ```bash
@@ -42,13 +43,16 @@ cp .env.example .env
 docker compose up -d
 ```
 
-Minio, api and web join the same compose file as they are built.
+The MinIO console is at http://localhost:9001, signed in with
+`STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY`. The api and web
+join the same compose file as they are built.
 
 ## Demo accounts
 
-Migrations and the demo data go in with one command, and it can be run again
-as often as you like: migrations apply only what is pending and the seed
-upserts, so a second run changes nothing.
+Migrations, the attachments bucket and the demo data go in with one command,
+and it can be run again as often as you like: migrations apply only what is
+pending, an existing bucket is left alone and the seed upserts, so a second
+run changes nothing.
 
 ```bash
 pnpm db:setup
@@ -78,10 +82,16 @@ than something this README claims.
 The integration suite runs over HTTP against a real Postgres, so it needs its
 own database. It keeps its data in memory, listens on another port and is
 truncated between tests, and the suite refuses to start if `DATABASE_URL`
-points anywhere else.
+points anywhere else. It also writes to MinIO, into its own bucket
+`porter-attachments-test`, and refuses any bucket not named `-test`; it
+creates that bucket itself.
 
 ```bash
 pnpm db:test:up
+```
+
+```bash
+docker compose up -d --wait minio
 ```
 
 ```bash

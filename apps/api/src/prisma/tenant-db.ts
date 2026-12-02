@@ -26,7 +26,17 @@ const SCOPE_FIELD = new Map<string, string>([
   ['Invite', 'orgId'],
   ['Request', 'orgId'],
   ['RequestEvent', 'orgId'],
+  ['Attachment', 'orgId'],
 ]);
+
+/**
+ * The names of the scoped models, for the test that checks this list against
+ * the schema: a model with `org_id` that is missing here is a model every
+ * query reads across all companies, and nothing else would notice.
+ */
+export function scopedModelNames(): string[] {
+  return [...SCOPE_FIELD.keys()];
+}
 
 /**
  * The operations this extension can filter, and therefore the only ones it

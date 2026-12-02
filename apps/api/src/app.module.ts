@@ -9,6 +9,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { PropertiesModule } from './properties/properties.module.js';
 import { RequestsModule } from './requests/requests.module.js';
 import { ResidenciesModule } from './residencies/residencies.module.js';
+import { StorageModule } from './storage/storage.module.js';
 import { UnitsModule } from './units/units.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -44,6 +45,7 @@ const repositoryRoot = resolve(import.meta.dirname, '..', '..', '..');
     ResidenciesModule,
     InvitesModule,
     RequestsModule,
+    StorageModule,
   ],
 })
 export class AppModule {}

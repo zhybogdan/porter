@@ -87,6 +87,26 @@ jobs:
 
       - run: pnpm --filter "@porter/api..." --filter "@porter/contract..." typecheck
 
+      # Real object storage, for the reason the real Postgres above gives. A
+      # step and not a service: a service container cannot be given a
+      # command, and MinIO needs `server /data`. The image is the digest
+      # docker-compose.yml pins, and the keys are the ones in .env.test, so
+      # CI runs the setup a developer runs. Waited on with curl from the
+      # runner: the image itself has no curl.
+      - name: Start MinIO
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=porter \
+            -e MINIO_ROOT_PASSWORD=porter_local_dev \
+            cgr.dev/chainguard/minio@sha256:3d31f083d667321d205e35b7aa3cb924677b65428b52843d158a38c2a204070a \
+            server /data
+          for attempt in $(seq 1 30); do
+            curl -sf http://localhost:9000/minio/health/live && exit 0
+            sleep 1
+          done
+          docker logs minio
+          exit 1
+
       # One test step, and the honest reason is that this suite has no unit
       # stage to run before it: nearly every spec goes over HTTP against a real
       # Postgres by design. The migrations are applied by the suite's own
