@@ -51,6 +51,19 @@ export const envSchema = z.object({
     .default(2_592_000),
 
   /**
+   * Object storage for attachments, over the S3 API: MinIO locally and on
+   * CI, Cloudflare R2 in production. Required although nothing reaches the
+   * storage at boot: a deployment missing these should fail now, by name,
+   * not on the first photo a resident sends.
+   */
+  STORAGE_ENDPOINT: z.url({ protocol: /^https?$/ }),
+  /** R2 wants `auto`; MinIO takes whatever it is signed with. */
+  STORAGE_REGION: z.string().min(1).default('auto'),
+  STORAGE_BUCKET: z.string().min(3).max(63),
+  STORAGE_ACCESS_KEY_ID: z.string().min(1),
+  STORAGE_SECRET_ACCESS_KEY: z.string().min(8),
+
+  /**
    * The password every demo account gets.
    *
    * Optional, and that is the only thing worth explaining here: the api does

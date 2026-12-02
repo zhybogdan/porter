@@ -41,6 +41,12 @@ async function main(): Promise<void> {
   process.env['DATABASE_URL'] ??=
     'postgresql://openapi:openapi@127.0.0.1:1/openapi';
   process.env['JWT_SECRET'] ??= 'openapi-document-placeholder-secret';
+  // The storage client opens no connection until it is asked something, and
+  // nothing here asks it anything.
+  process.env['STORAGE_ENDPOINT'] ??= 'http://127.0.0.1:1';
+  process.env['STORAGE_BUCKET'] ??= 'openapi-placeholder';
+  process.env['STORAGE_ACCESS_KEY_ID'] ??= 'openapi';
+  process.env['STORAGE_SECRET_ACCESS_KEY'] ??= 'openapi-placeholder';
 
   // Imported here rather than at the top of the file, and that is not style:
   // ESM evaluates every static import before the first statement of this

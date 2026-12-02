@@ -63,6 +63,7 @@ model User {
   requestEvents    RequestEvent[] @relation("RequestEventActor")
   /// Events that assigned a request to this technician.
   assignedInEvents RequestEvent[] @relation("RequestEventAssignee")
+  attachments      Attachment[]
 
   /// Not a second way to identify a user: `id` alone already does that. This
   /// pair exists to be pointed at. A residency names a unit and a user and
@@ -337,13 +338,14 @@ model Request {
   /// Every foreign key carries `org_id` or the building, for the rule of
   /// step 20: a key that does not is a key an `include` can follow into
   /// another company.
-  property   Property       @relation(fields: [propertyId, orgId], references: [id, orgId], onDelete: Cascade)
-  unit       Unit?          @relation(fields: [unitId, propertyId], references: [id, propertyId], onDelete: Restrict)
+  property    Property       @relation(fields: [propertyId, orgId], references: [id, orgId], onDelete: Cascade)
+  unit        Unit?          @relation(fields: [unitId, propertyId], references: [id, propertyId], onDelete: Restrict)
   /// Restrict, not Cascade: removing a person must not remove the history of
   /// what they reported or fixed.
-  createdBy  User           @relation("RequestCreatedBy", fields: [createdById, orgId], references: [id, orgId], onDelete: Restrict)
-  assignedTo User?          @relation("RequestAssignedTo", fields: [assignedToId, orgId], references: [id, orgId], onDelete: Restrict)
-  events     RequestEvent[]
+  createdBy   User           @relation("RequestCreatedBy", fields: [createdById, orgId], references: [id, orgId], onDelete: Restrict)
+  assignedTo  User?          @relation("RequestAssignedTo", fields: [assignedToId, orgId], references: [id, orgId], onDelete: Restrict)
+  events      RequestEvent[]
+  attachments Attachment[]
 
   @@unique([createdById, clientRequestId])
   /// Pointed at by `request_events`.
@@ -392,13 +394,17 @@ model RequestEvent {
   /// `requests.client_request_id` gives.
   clientEventId String? @map("client_event_id") @db.Uuid
 
-  request Request @relation(fields: [requestId, orgId], references: [id, orgId], onDelete: Cascade)
-  actor    User    @relation("RequestEventActor", fields: [actorId, orgId], references: [id, orgId], onDelete: Restrict)
+  request     Request      @relation(fields: [requestId, orgId], references: [id, orgId], onDelete: Cascade)
+  actor       User         @relation("RequestEventActor", fields: [actorId, orgId], references: [id, orgId], onDelete: Restrict)
   /// With `org_id`, for the rule of step 20: an assignee from another
   /// company cannot be written even by a bug in the service.
-  assignee User?   @relation("RequestEventAssignee", fields: [assigneeId, orgId], references: [id, orgId], onDelete: Restrict)
+  assignee    User?        @relation("RequestEventAssignee", fields: [assigneeId, orgId], references: [id, orgId], onDelete: Restrict)
+  attachments Attachment[]
 
   @@unique([actorId, clientEventId])
+  /// Pointed at by `attachments`, so a photo can only be tied to an event of
+  /// its own request.
+  @@unique([id, requestId])
   /// For the Restrict above: removing a user looks here first, and without
   /// an index that look reads every event of every company.
   @@index([assigneeId])
@@ -406,4 +412,59 @@ model RequestEvent {
   @@index([requestId, occurredAt])
   @@index([orgId])
   @@map("request_events")
+}
+
+/// A file attached to a request: a photo of the leak, a photo of the fixed
+/// tap. The bytes are in object storage (MinIO locally, R2 in production);
+/// this row is what the api knows about them.
+///
+/// Always a request's, and an event's as well when it came with one ("the
+/// photo of the result, on closing"). The design document said "exactly one
+/// of the two"; decided 02.12.2026 instead: a photo of the closing is still a
+/// photo of the request, and the card then gathers every photo with one
+/// query.
+///
+/// Status and the allowed types are text with CHECKs in migration
+/// 20261202120000_attachments, for the reason `Request` gives.
+model Attachment {
+  id String @id @default(dbgenerated("uuidv7()")) @db.Uuid
+
+  orgId          String  @map("org_id") @db.Uuid
+  requestId      String  @map("request_id") @db.Uuid
+  requestEventId String? @map("request_event_id") @db.Uuid
+  uploadedById   String  @map("uploaded_by") @db.Uuid
+
+  /// pending | confirmed. A row is made `pending` when the client is handed
+  /// an upload link, and `confirmed` once the api has seen the object in the
+  /// storage (step 33). A pending row is a promise, not a file.
+  status String @default("pending")
+
+  /// Where the object is in the bucket. Made by the server, never taken from
+  /// the client: a client-made key is a client choosing where to write, and a
+  /// file name in it is a resident's private text in every log line.
+  storageKey String @unique @map("storage_key")
+  /// The type the client declared, which the upload is held to.
+  mime       String
+  /// The size the client declared, which the upload is held to. Postgres
+  /// `integer` is enough: the limit, set on step 33, is megabytes.
+  sizeBytes  Int    @map("size_bytes")
+
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Set exactly while confirmed. A CHECK keeps it in step with `status`.
+  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(3)
+
+  /// With `org_id`, for the rule of step 20.
+  request    Request       @relation(fields: [requestId, orgId], references: [id, orgId], onDelete: Cascade)
+  /// With `request_id`: an event of another request, even of the same
+  /// company, is refused by the database.
+  event      RequestEvent? @relation(fields: [requestEventId, requestId], references: [id, requestId], onDelete: Cascade)
+  /// Restrict, as on requests: removing a person must not remove what they
+  /// sent.
+  uploadedBy User          @relation(fields: [uploadedById, orgId], references: [id, orgId], onDelete: Restrict)
+
+  /// The card's photos. Starts with `org_id` because every query does.
+  @@index([orgId, requestId])
+  @@index([requestEventId])
+  @@index([uploadedById])
+  @@map("attachments")
 }
