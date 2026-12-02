@@ -210,6 +210,48 @@
         ]
       }
     },
+    "/technicians": {
+      "get": {
+        "operationId": "TechniciansController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The technicians, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TechnicianList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed or expired access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not as a manager",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Every technician of the caller's organization, by name. Not paged: a\ncompany has a handful, and the form shows them all in one list.",
+        "tags": [
+          "technicians"
+        ]
+      }
+    },
     "/properties": {
       "get": {
         "operationId": "PropertiesController_list",
@@ -1446,6 +1488,142 @@
       }
     },
     "/requests/{id}": {
+      "patch": {
+        "operationId": "RequestsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The `ETag` from the last read or change of this request",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request after the change, with its history",
+            "headers": {
+              "ETag": {
+                "description": "This version of the request. Send it back as `If-Match` to change it",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a uuid, or If-Match is not a list of entity tags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed or expired access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not as a manager",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request in the caller’s organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The assignment is refused: `request_closed` on a done or cancelled request, or a transition rule by its `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The request changed since that ETag was issued. Read it again and retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body failed validation, changes nothing, or names somebody who is not a technician of this organization; `errors` names the field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match is missing, or is `*`, which names no version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Assign, set the priority or the due date. Managers only, and only on the\nversion the caller read. The status is not here: it moves by events, and\nby an assignment as a side effect.",
+        "tags": [
+          "requests"
+        ]
+      },
       "get": {
         "operationId": "RequestsController_byId",
         "parameters": [
@@ -1715,6 +1893,35 @@
           "email",
           "fullName",
           "orgId"
+        ]
+      },
+      "Technician": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "fullName"
+        ]
+      },
+      "TechnicianList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Technician"
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "Property": {
@@ -2099,6 +2306,12 @@
             ],
             "type": "string"
           },
+          "assigneeId": {
+            "type": "string",
+            "nullable": true,
+            "description": "On an `assigned` event: the technician put on, or `null` when the\ntechnician was taken off. Always `null` on other events.",
+            "format": "uuid"
+          },
           "note": {
             "type": "string",
             "nullable": true
@@ -2124,6 +2337,7 @@
           "type",
           "fromStatus",
           "toStatus",
+          "assigneeId",
           "note",
           "id",
           "actorId",
@@ -2418,6 +2632,32 @@
           "type",
           "clientEventId"
         ]
+      },
+      "UpdateRequestDto": {
+        "type": "object",
+        "properties": {
+          "assignedToId": {
+            "type": "string",
+            "nullable": true,
+            "description": "A technician of the caller's organization, or `null` to take the\ntechnician off. Putting one on an `open` request makes it `assigned`;\nhanding an `in_progress` one to somebody else makes it `assigned` again;\ntaking the technician off makes it `open`. Refused on a closed request.",
+            "format": "uuid"
+          },
+          "priority": {
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ],
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When it should be done, set by hand, or `null` for no date. Not derived\nfrom the priority (decided 02.12.2026): that would be a rule like\n\"urgent means four hours\", and nothing tells us what the hours are.",
+            "format": "date-time"
+          }
+        }
       }
     }
   },

@@ -95,6 +95,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/technicians": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every technician of the caller's organization, by name. Not paged: a
+         *     company has a handful, and the form shows them all in one list.
+         */
+        get: operations["TechniciansController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/properties": {
         parameters: {
             query?: never;
@@ -285,7 +305,12 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Assign, set the priority or the due date. Managers only, and only on the
+         *     version the caller read. The status is not here: it moves by events, and
+         *     by an assignment as a side effect.
+         */
+        patch: operations["RequestsController_update"];
         trace?: never;
     };
 }
@@ -370,6 +395,13 @@ export interface components {
             fullName: string;
             /** @description The organization this user belongs to: the tenant boundary. */
             orgId: string;
+        };
+        Technician: {
+            id: string;
+            fullName: string;
+        };
+        TechnicianList: {
+            items: components["schemas"]["Technician"][];
         };
         Property: {
             id: string;
@@ -526,6 +558,12 @@ export interface components {
             fromStatus: "open" | "assigned" | "in_progress" | "done" | "cancelled" | null;
             /** @enum {string|null} */
             toStatus: "open" | "assigned" | "in_progress" | "done" | "cancelled" | null;
+            /**
+             * Format: uuid
+             * @description On an `assigned` event: the technician put on, or `null` when the
+             *     technician was taken off. Always `null` on other events.
+             */
+            assigneeId: string | null;
             note: string | null;
             id: string;
             actorId: string;
@@ -642,6 +680,25 @@ export interface components {
              *     comment and on a move out of `done`.
              */
             note?: string;
+        };
+        UpdateRequestDto: {
+            /**
+             * Format: uuid
+             * @description A technician of the caller's organization, or `null` to take the
+             *     technician off. Putting one on an `open` request makes it `assigned`;
+             *     handing an `in_progress` one to somebody else makes it `assigned` again;
+             *     taking the technician off makes it `open`. Refused on a closed request.
+             */
+            assignedToId?: string | null;
+            /** @enum {string} */
+            priority?: "low" | "normal" | "high" | "urgent";
+            /**
+             * Format: date-time
+             * @description When it should be done, set by hand, or `null` for no date. Not derived
+             *     from the priority (decided 02.12.2026): that would be a rule like
+             *     "urgent means four hours", and nothing tells us what the hours are.
+             */
+            dueAt?: string | null;
         };
     };
     responses: never;
@@ -816,6 +873,44 @@ export interface operations {
             };
             /** @description Missing, malformed or expired access token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    TechniciansController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The technicians, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TechnicianList"];
+                };
+            };
+            /** @description Missing, malformed or expired access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Signed in, but not as a manager */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1782,6 +1877,109 @@ export interface operations {
             };
             /** @description No such request among those this caller may see. Also the answer when it belongs to somebody else */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    RequestsController_update: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `ETag` from the last read or change of this request */
+                "If-Match": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRequestDto"];
+            };
+        };
+        responses: {
+            /** @description The request after the change, with its history */
+            200: {
+                headers: {
+                    /** @description This version of the request. Send it back as `If-Match` to change it */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceRequest"];
+                };
+            };
+            /** @description The id is not a uuid, or If-Match is not a list of entity tags */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Missing, malformed or expired access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Signed in, but not as a manager */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description No such request in the caller’s organization */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The assignment is refused: `request_closed` on a done or cancelled request, or a transition rule by its `code` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The request changed since that ETag was issued. Read it again and retry */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The body failed validation, changes nothing, or names somebody who is not a technician of this organization; `errors` names the field */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description If-Match is missing, or is `*`, which names no version */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };

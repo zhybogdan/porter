@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { unauthenticated } from '../auth/unauthenticated.js';
 import { TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
 import type { Profile } from './dto/profile.response.js';
+import type { TechnicianList } from './dto/technician.response.js';
 
 @Injectable()
 export class UsersService {
@@ -42,5 +43,17 @@ export class UsersService {
     }
 
     return user;
+  }
+
+  /** The organization's technicians. The tenant scope is the organization. */
+  async technicians(): Promise<TechnicianList> {
+    const items = await this.db.user.findMany({
+      where: { role: 'technician' },
+      // The id after the name, so two people of one name keep one order.
+      orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
+      select: { id: true, fullName: true },
+    });
+
+    return { items };
   }
 }
