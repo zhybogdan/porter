@@ -1,4 +1,10 @@
-import { HeadObjectCommand, type S3Client } from '@aws-sdk/client-s3';
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  type S3Client,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
   Inject,
   Injectable,
@@ -52,6 +58,57 @@ export class StorageService implements OnModuleDestroy {
 
       throw this.unavailable(error);
     }
+  }
+
+  /**
+   * A link that lets whoever holds it put one object at `key`, of exactly
+   * this type and this many bytes, until it expires.
+   *
+   * The type and the size are signed headers: the storage recomputes the
+   * signature from the headers the upload arrives with, so a file of another
+   * size, or one that claims another type, does not match and is refused
+   * before a byte is stored. That is what stands in for the size limit of a
+   * presigned POST, which R2 does not have (step 32).
+   *
+   * The SDK signs `content-length` on its own and leaves `content-type`
+   * unsigned; both are named here so neither rests on a default. Checked
+   * 07.12.2026: without `content-type` in the set, a file sent as a PDF
+   * passes.
+   *
+   * Signing happens here, with the key we hold; nothing goes over the
+   * network, so there is nothing to translate into 503. `signedAt` is for
+   * the test that proves a link expires without waiting five minutes.
+   */
+  uploadUrl(upload: {
+    key: string;
+    contentType: string;
+    sizeBytes: number;
+    expiresInSeconds: number;
+    signedAt?: Date;
+  }): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: upload.key,
+        ContentType: upload.contentType,
+        ContentLength: upload.sizeBytes,
+      }),
+      {
+        expiresIn: upload.expiresInSeconds,
+        signingDate: upload.signedAt,
+        signableHeaders: new Set(['content-type', 'content-length']),
+      },
+    );
+  }
+
+  /** A link to read the object at `key`, until it expires. */
+  downloadUrl(download: { key: string; expiresInSeconds: number; signedAt?: Date }): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new GetObjectCommand({ Bucket: this.bucket, Key: download.key }),
+      { expiresIn: download.expiresInSeconds, signingDate: download.signedAt },
+    );
   }
 
   onModuleDestroy(): void {

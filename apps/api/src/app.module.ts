@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { AttachmentsModule } from './attachments/attachments.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { validateEnv } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
@@ -46,6 +47,7 @@ const repositoryRoot = resolve(import.meta.dirname, '..', '..', '..');
     InvitesModule,
     RequestsModule,
     StorageModule,
+    AttachmentsModule,
   ],
 })
 export class AppModule {}
