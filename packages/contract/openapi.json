@@ -1691,6 +1691,200 @@
           "requests"
         ]
       }
+    },
+    "/attachments/presign": {
+      "post": {
+        "operationId": "AttachmentsController_presign",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresignAttachmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "A pending attachment and its upload link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresignedUpload"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed or expired access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body failed validation: a type not allowed, a size over the limit, a request this caller cannot see, or an event of another request; `errors` names the field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Announce a file and get a link to upload it straight to the storage.\nThe link accepts exactly the announced type and size, for five minutes.",
+        "tags": [
+          "attachments"
+        ]
+      }
+    },
+    "/attachments/{id}/confirm": {
+      "post": {
+        "operationId": "AttachmentsController_confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attachment, confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Attachment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a uuid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed or expired access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such attachment uploaded by this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_uploaded` when the storage has no file yet, `upload_mismatch` when the stored file differs from the announced type or size",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The file storage is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Say the upload is done. The api checks the storage before it believes it.",
+        "tags": [
+          "attachments"
+        ]
+      }
+    },
+    "/attachments/{id}/url": {
+      "get": {
+        "operationId": "AttachmentsController_link",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A temporary read link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentLink"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a uuid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed or expired access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such confirmed attachment on a request this caller may see. Also the answer while it is still pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A link to view a confirmed file, valid for fifteen minutes.",
+        "tags": [
+          "attachments"
+        ]
+      }
     }
   },
   "info": {
@@ -2658,6 +2852,161 @@
             "format": "date-time"
           }
         }
+      },
+      "PresignAttachmentDto": {
+        "type": "object",
+        "properties": {
+          "mime": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "description": "The file's exact size in bytes.",
+            "minimum": 1,
+            "maximum": 10485760
+          },
+          "requestId": {
+            "type": "string",
+            "description": "The request the file belongs to.",
+            "format": "uuid"
+          },
+          "requestEventId": {
+            "type": "string",
+            "description": "An event of that same request, when the file belongs to one: the photo taken on closing.",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "mime",
+          "sizeBytes",
+          "requestId"
+        ]
+      },
+      "Attachment": {
+        "type": "object",
+        "properties": {
+          "requestEventId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "status": {
+            "description": "`pending` until the upload is confirmed; only a confirmed file can be viewed.",
+            "enum": [
+              "pending",
+              "confirmed"
+            ],
+            "type": "string"
+          },
+          "mime": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ]
+          },
+          "confirmedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "uploadedById": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestEventId",
+          "status",
+          "mime",
+          "confirmedAt",
+          "id",
+          "requestId",
+          "uploadedById",
+          "sizeBytes",
+          "createdAt"
+        ]
+      },
+      "UploadInstructions": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "enum": [
+              "PUT"
+            ],
+            "type": "string"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Headers the upload must carry exactly as given. They are part of the\nsignature: another type or size and the storage refuses the file."
+          },
+          "url": {
+            "type": "string",
+            "description": "Signed: no credentials of ours travel with it, and it works once per object."
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "headers",
+          "url",
+          "expiresAt"
+        ]
+      },
+      "PresignedUpload": {
+        "type": "object",
+        "properties": {
+          "attachment": {
+            "$ref": "#/components/schemas/Attachment"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/UploadInstructions"
+          }
+        },
+        "required": [
+          "attachment",
+          "upload"
+        ]
+      },
+      "AttachmentLink": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
+        ]
       }
     }
   },

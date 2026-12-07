@@ -313,6 +313,60 @@ export interface paths {
         patch: operations["RequestsController_update"];
         trace?: never;
     };
+    "/attachments/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Announce a file and get a link to upload it straight to the storage.
+         *     The link accepts exactly the announced type and size, for five minutes.
+         */
+        post: operations["AttachmentsController_presign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/attachments/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say the upload is done. The api checks the storage before it believes it. */
+        post: operations["AttachmentsController_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/attachments/{id}/url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A link to view a confirmed file, valid for fifteen minutes. */
+        get: operations["AttachmentsController_link"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -699,6 +753,65 @@ export interface components {
              *     "urgent means four hours", and nothing tells us what the hours are.
              */
             dueAt?: string | null;
+        };
+        PresignAttachmentDto: {
+            /** @enum {string} */
+            mime: "image/jpeg" | "image/png" | "image/webp";
+            /** @description The file's exact size in bytes. */
+            sizeBytes: number;
+            /**
+             * Format: uuid
+             * @description The request the file belongs to.
+             */
+            requestId: string;
+            /**
+             * Format: uuid
+             * @description An event of that same request, when the file belongs to one: the photo taken on closing.
+             */
+            requestEventId?: string;
+        };
+        Attachment: {
+            /** Format: uuid */
+            requestEventId: string | null;
+            /**
+             * @description `pending` until the upload is confirmed; only a confirmed file can be viewed.
+             * @enum {string}
+             */
+            status: "pending" | "confirmed";
+            /** @enum {string} */
+            mime: "image/jpeg" | "image/png" | "image/webp";
+            /** Format: date-time */
+            confirmedAt: string | null;
+            id: string;
+            requestId: string;
+            uploadedById: string;
+            sizeBytes: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        UploadInstructions: {
+            /** @enum {string} */
+            method: "PUT";
+            /**
+             * @description Headers the upload must carry exactly as given. They are part of the
+             *     signature: another type or size and the storage refuses the file.
+             */
+            headers: {
+                [key: string]: string;
+            };
+            /** @description Signed: no credentials of ours travel with it, and it works once per object. */
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        PresignedUpload: {
+            attachment: components["schemas"]["Attachment"];
+            upload: components["schemas"]["UploadInstructions"];
+        };
+        AttachmentLink: {
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
     };
     responses: never;
@@ -1980,6 +2093,164 @@ export interface operations {
             };
             /** @description If-Match is missing, or is `*`, which names no version */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    AttachmentsController_presign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresignAttachmentDto"];
+            };
+        };
+        responses: {
+            /** @description A pending attachment and its upload link */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresignedUpload"];
+                };
+            };
+            /** @description Missing, malformed or expired access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The body failed validation: a type not allowed, a size over the limit, a request this caller cannot see, or an event of another request; `errors` names the field */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    AttachmentsController_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The attachment, confirmed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            /** @description The id is not a uuid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Missing, malformed or expired access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description No such attachment uploaded by this caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description `not_uploaded` when the storage has no file yet, `upload_mismatch` when the stored file differs from the announced type or size */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The file storage is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    AttachmentsController_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A temporary read link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentLink"];
+                };
+            };
+            /** @description The id is not a uuid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Missing, malformed or expired access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description No such confirmed attachment on a request this caller may see. Also the answer while it is still pending */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
