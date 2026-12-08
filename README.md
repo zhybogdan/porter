@@ -77,6 +77,41 @@ They are not here to be logged into: they exist so that "a manager of one
 building cannot see the other" is something the test suite can fail on rather
 than something this README claims.
 
+## Permissions
+
+Who may do what to a maintenance request and its photos. Each cell is the
+exact status code the API answers, because which refusal a caller gets is a
+decision too: 403 means "you are signed in, but your role may not do this",
+404 means "there is no such request for you", which also hides whether it
+exists. In brackets, how many items a list returns.
+
+The request is filed by the author, assigned to the assigned technician, and
+both residents live in its building. The other technician works for the same
+company but is not assigned; the other company's manager has a full account of
+their own.
+
+<!-- The table below is read by apps/api/src/requests/permission-matrix.spec.ts:
+     every cell is a test. Change a cell and the API must change with it. -->
+
+| Action | Manager | Assigned technician | Other technician | Author | Neighbour | Other company's manager | No token |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `POST /requests` file a request | 201 | 201 | 201 | 201 | 201 | 422 | 401 |
+| `GET /requests` list | 200 (1) | 200 (1) | 200 (0) | 200 (1) | 200 (0) | 200 (0) | 401 |
+| `GET /requests/:id` read one | 200 | 200 | 404 | 200 | 404 | 404 | 401 |
+| `POST /requests/:id/events` comment | 201 | 201 | 404 | 201 | 404 | 404 | 401 |
+| `POST /requests/:id/events` start the work | 201 | 201 | 404 | 409 | 404 | 404 | 401 |
+| `PATCH /requests/:id` set the priority | 200 | 403 | 403 | 403 | 403 | 404 | 401 |
+| `GET /technicians` list | 200 (2) | 403 | 403 | 403 | 403 | 200 (1) | 401 |
+| `POST /attachments/presign` announce a photo | 201 | 201 | 422 | 201 | 422 | 422 | 401 |
+| `POST /attachments/:id/confirm` confirm the author's upload | 404 | 404 | 404 | 200 | 404 | 404 | 401 |
+| `GET /attachments/:id/url` view a confirmed photo | 200 | 200 | 404 | 200 | 404 | 404 | 401 |
+
+Which status moves each role may make is a table of its own, tested pair by
+pair in `apps/api/src/requests/request-transitions.spec.ts`. The row "start
+the work" only proves that the endpoint asks it. A request in another
+company's building is refused with 422 rather than 404 where the body names it,
+because there the answer is about a field, not about the URL.
+
 ## Tests
 
 The integration suite runs over HTTP against a real Postgres, so it needs its
