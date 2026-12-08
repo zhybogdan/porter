@@ -27,6 +27,10 @@
     --color-accent: var(--accent);
     --color-accent-foreground: var(--accent-foreground);
     --color-destructive: var(--destructive);
+    --color-warning: var(--warning);
+    --color-success: var(--success);
+    --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
     --color-border: var(--border);
     --color-input: var(--input);
     --color-ring: var(--ring);
@@ -46,7 +50,7 @@
 }
 
 :root {
-    --radius: 0.625rem;
+    --radius: 0.5rem;
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
     --card: oklch(1 0 0);
@@ -80,38 +84,51 @@
     --sidebar-ring: oklch(0.708 0 0);
 }
 
+/*
+ * The console's one theme: "A · Dispatch", chosen by the owner on 08.12.2026
+ * (step 35). Dark graphite, grey for everything that is not asking for
+ * attention, and colour only where something is: orange for the one main
+ * action and focus, red for late, amber for waiting, green for done.
+ * The light values in :root above are shadcn's defaults and are not used:
+ * <html> carries the `dark` class for good.
+ */
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    color-scheme: dark;
+    --background: #101216;
+    --foreground: #e7e9ee;
+    --card: #181b21;
+    --card-foreground: #e7e9ee;
+    --popover: #181b21;
+    --popover-foreground: #e7e9ee;
+    --primary: #ff8a3d;
+    --primary-foreground: #101216;
+    --secondary: #1e222a;
+    --secondary-foreground: #e7e9ee;
+    --muted: #1e222a;
+    --muted-foreground: #9aa1ad;
+    --accent: #1e222a;
+    --accent-foreground: #ffffff;
+    --destructive: #ff6b5b;
+    --warning: #ffb020;
+    --success: #4cc38a;
+    --border: #252932;
+    /* Field edges: 3:1 against the page and a card, so a field can be
+       found (WCAG 1.4.11). `--border` above is for dividers only. */
+    --input: #616978;
+    --ring: #ff8a3d;
+    --chart-1: #ff8a3d;
+    --chart-2: #6ea8fe;
+    --chart-3: #4cc38a;
+    --chart-4: #ffb020;
+    --chart-5: #ff6b5b;
+    --sidebar: #13161b;
+    --sidebar-foreground: #e7e9ee;
+    --sidebar-primary: #ff8a3d;
+    --sidebar-primary-foreground: #101216;
+    --sidebar-accent: #1e222a;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: #252932;
+    --sidebar-ring: #ff8a3d;
 }
 
 @layer base {
