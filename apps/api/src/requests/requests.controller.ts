@@ -34,6 +34,7 @@ import { ProblemDetail } from '../common/problem/problem-detail.response.js';
 import { CreateRequestEventDto } from './dto/create-request-event.dto.js';
 import { CreateRequestDto } from './dto/create-request.dto.js';
 import { ListRequestsQueryDto } from './dto/list-requests.dto.js';
+import { RequestCounts, RequestCountsQueryDto } from './dto/request-counts.dto.js';
 import { UpdateRequestDto } from './dto/update-request.dto.js';
 import { MaintenanceRequest, MaintenanceRequestPage } from './dto/maintenance-request.response.js';
 import { RequestsService } from './requests.service.js';
@@ -116,6 +117,27 @@ export class RequestsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<MaintenanceRequestPage> {
     return this.requests.list(query, user);
+  }
+
+  /**
+   * The console's counters: how many requests still in work are overdue,
+   * have nobody on them, or are urgent. Managers only: it is the manager's
+   * screen, and a technician's own list is short enough to read.
+   */
+  // Declared before `GET :id`, or `summary` would be taken for an id.
+  @Roles('manager')
+  @Get('summary')
+  @ApiOkResponse({ description: 'The counts, taken now', type: RequestCounts })
+  @ApiForbiddenResponse({ description: 'Signed in, but not as a manager', type: ProblemDetail })
+  @ApiUnprocessableEntityResponse({
+    description: 'A query parameter failed validation; `errors` names it',
+    type: ProblemDetail,
+  })
+  counts(
+    @Query() query: RequestCountsQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<RequestCounts> {
+    return this.requests.counts(query, user);
   }
 
   /**

@@ -1370,6 +1370,69 @@
         ]
       }
     },
+    "/requests/summary": {
+      "get": {
+        "operationId": "RequestsController_counts",
+        "parameters": [
+          {
+            "name": "property",
+            "required": false,
+            "in": "query",
+            "description": "Only requests in this building: the console's house filter.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The counts, taken now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestCounts"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed or expired access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not as a manager",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter failed validation; `errors` names it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The console's counters: how many requests still in work are overdue,\nhave nobody on them, or are urgent. Managers only: it is the manager's\nscreen, and a technician's own list is short enough to read.",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/requests/{id}/events": {
       "post": {
         "operationId": "RequestsController_addEvent",
@@ -2788,6 +2851,33 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "RequestCounts": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "number",
+            "description": "Requests still in work."
+          },
+          "overdue": {
+            "type": "number",
+            "description": "Still in work, and `dueAt` has passed."
+          },
+          "unassigned": {
+            "type": "number",
+            "description": "Still in work, and nobody is assigned."
+          },
+          "urgent": {
+            "type": "number",
+            "description": "Still in work, with priority `urgent`."
+          }
+        },
+        "required": [
+          "active",
+          "overdue",
+          "unassigned",
+          "urgent"
         ]
       },
       "CreateRequestEventDto": {

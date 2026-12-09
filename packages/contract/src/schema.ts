@@ -270,6 +270,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/requests/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The console's counters: how many requests still in work are overdue,
+         *     have nobody on them, or are urgent. Managers only: it is the manager's
+         *     screen, and a technician's own list is short enough to read.
+         */
+        get: operations["RequestsController_counts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/requests/{id}/events": {
         parameters: {
             query?: never;
@@ -713,6 +734,16 @@ export interface components {
         MaintenanceRequestPage: {
             items: components["schemas"]["MaintenanceRequestSummary"][];
             nextCursor: string | null;
+        };
+        RequestCounts: {
+            /** @description Requests still in work. */
+            active: number;
+            /** @description Still in work, and `dueAt` has passed. */
+            overdue: number;
+            /** @description Still in work, and nobody is assigned. */
+            unassigned: number;
+            /** @description Still in work, with priority `urgent`. */
+            urgent: number;
         };
         CreateRequestEventDto: {
             /** @enum {string} */
@@ -1854,6 +1885,56 @@ export interface operations {
                 };
             };
             /** @description The body failed validation, or names a building or unit this caller cannot file in; `errors` names the field */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    RequestsController_counts: {
+        parameters: {
+            query?: {
+                /** @description Only requests in this building: the console's house filter. */
+                property?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counts, taken now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestCounts"];
+                };
+            };
+            /** @description Missing, malformed or expired access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Signed in, but not as a manager */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description A query parameter failed validation; `errors` names it */
             422: {
                 headers: {
                     [name: string]: unknown;

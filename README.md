@@ -83,7 +83,8 @@ Who may do what to a maintenance request and its photos. Each cell is the
 exact status code the API answers, because which refusal a caller gets is a
 decision too: 403 means "you are signed in, but your role may not do this",
 404 means "there is no such request for you", which also hides whether it
-exists. In brackets, how many items a list returns.
+exists. In brackets, how many items a list returns; for the counters, how
+many requests are still in work.
 
 The request is filed by the author, assigned to the assigned technician, and
 both residents live in its building. The other technician works for the same
@@ -97,6 +98,7 @@ their own.
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `POST /requests` file a request | 201 | 201 | 201 | 201 | 201 | 422 | 401 |
 | `GET /requests` list | 200 (1) | 200 (1) | 200 (0) | 200 (1) | 200 (0) | 200 (0) | 401 |
+| `GET /requests/summary` counters | 200 (1) | 403 | 403 | 403 | 403 | 200 (0) | 401 |
 | `GET /requests/:id` read one | 200 | 200 | 404 | 200 | 404 | 404 | 401 |
 | `POST /requests/:id/events` comment | 201 | 201 | 404 | 201 | 404 | 404 | 401 |
 | `POST /requests/:id/events` start the work | 201 | 201 | 404 | 409 | 404 | 404 | 401 |
