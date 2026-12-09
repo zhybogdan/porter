@@ -262,6 +262,12 @@ describe('permission matrix', () => {
 
     '`GET /requests` list': async (token) => cellOf(await call('get', '/requests', token), true),
 
+    '`GET /requests/summary` counters': async (token) => {
+      const response = await call('get', '/requests/summary', token);
+      const { active } = response.body as { active?: number };
+      return response.status === 200 ? `200 (${String(active)})` : String(response.status);
+    },
+
     '`GET /requests/:id` read one': async (token) =>
       cellOf(await call('get', `/requests/${world.requestId}`, token)),
 

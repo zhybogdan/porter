@@ -20,6 +20,7 @@ import { stamped, TENANT_DB, type TenantDb } from '../prisma/tenant-db.js';
 import type { CreateRequestDto } from './dto/create-request.dto.js';
 import type { CreateRequestEventDto } from './dto/create-request-event.dto.js';
 import type { ListRequestsQueryDto } from './dto/list-requests.dto.js';
+import type { RequestCounts, RequestCountsQueryDto } from './dto/request-counts.dto.js';
 import type { UpdateRequestDto } from './dto/update-request.dto.js';
 import type {
   MaintenanceRequest,
@@ -27,6 +28,7 @@ import type {
 } from './dto/maintenance-request.response.js';
 import {
   checkTransition,
+  REQUEST_STATUSES,
   type RequestStatus,
   type TransitionRefusal,
 } from './request-transitions.js';
@@ -89,6 +91,9 @@ const REFUSALS: Record<TransitionRefusal, string> = {
 
 /** Statuses that close a request; `closed_at` is set exactly while in one. */
 const CLOSED: ReadonlySet<RequestStatus> = new Set(['done', 'cancelled']);
+
+/** Statuses still in work: every status that does not close a request. */
+const ACTIVE_STATUSES = REQUEST_STATUSES.filter((status) => !CLOSED.has(status));
 
 /** What the request looks like to the status check, read just before it. */
 interface StatusFacts {
@@ -225,6 +230,37 @@ export class RequestsService {
     });
 
     return toPage(rows.map(toSummary), limit);
+  }
+
+  /**
+   * The console's counters, counted by the database: the list is paged, so
+   * a count taken from what the browser holds would be a count of one page.
+   *
+   * Four queries, not one: each is a plain `count` the tenant extension
+   * scopes by itself, where a single `GROUP BY` would be raw SQL carrying
+   * `org_id` by hand. They are not one snapshot -- a request closed between
+   * two of them is in one number and not the next. For a counter refreshed
+   * on every visit that is acceptable; a report would need a transaction.
+   */
+  async counts({ property }: RequestCountsQueryDto, user: AuthenticatedUser): Promise<RequestCounts> {
+    const active: Prisma.RequestWhereInput = {
+      AND: [
+        visibleRequests(user),
+        { status: { in: ACTIVE_STATUSES } },
+        property ? { propertyId: property } : {},
+      ],
+    };
+    const count = (narrowing: Prisma.RequestWhereInput) =>
+      this.db.request.count({ where: { AND: [active, narrowing] } });
+
+    const [all, overdue, unassigned, urgent] = await Promise.all([
+      count({}),
+      count({ dueAt: { lt: new Date() } }),
+      count({ assignedToId: null }),
+      count({ priority: 'urgent' }),
+    ]);
+
+    return { active: all, overdue, unassigned, urgent };
   }
 
   /**

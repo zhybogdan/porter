@@ -138,4 +138,12 @@
   body {
     @apply bg-background text-foreground;
     }
+  /* Plain links and buttons get the same solid ring as the shadcn
+     controls (8:1 against the page), not the browser's own. Components
+     with `outline-none` and a ring of their own keep theirs. */
+  a:focus-visible,
+  button:focus-visible,
+  [tabindex]:focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+    }
 }

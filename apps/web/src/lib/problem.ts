@@ -16,12 +16,15 @@ export type FieldProblem = components['schemas']['ProblemFieldError'];
 export class ApiProblem extends Error {
   readonly status: number;
   readonly fieldErrors: FieldProblem[];
+  /** Why, when the status alone does not say: `status_changed` on a 409. */
+  readonly code: string | undefined;
 
-  constructor(status: number, message: string, fieldErrors: FieldProblem[] = []) {
+  constructor(status: number, message: string, fieldErrors: FieldProblem[] = [], code?: string) {
     super(message);
     this.name = 'ApiProblem';
     this.status = status;
     this.fieldErrors = fieldErrors;
+    this.code = code;
   }
 }
 
@@ -34,6 +37,7 @@ export function toProblem(response: Response, body: unknown): ApiProblem {
     response.status,
     problem?.detail ?? problem?.title ?? FALLBACK,
     problem?.errors ?? [],
+    problem?.code,
   );
 }
 

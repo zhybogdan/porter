@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-/** The console has one section so far; the front door leads straight to it. */
+/** The front door leads to the requests, the screen a manager opens the day with. */
 export default function Home() {
-  redirect('/properties');
+  redirect('/requests');
 }
