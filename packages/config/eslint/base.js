@@ -36,4 +36,15 @@ export default tseslint.config(
       parserOptions: { projectService: false, project: false, program: null },
     },
   },
+  {
+    // Node scripts in a package's `scripts/` folder (step 38: the Dart client
+    // generator) sit outside tsconfig's include for the same reason, and run
+    // on Node, where `process` and `console` exist without an import.
+    files: ['**/scripts/**/*.{js,mjs,cjs}'],
+    ...tseslint.configs.disableTypeChecked,
+    languageOptions: {
+      parserOptions: { projectService: false, project: false, program: null },
+      globals: { console: 'readonly', process: 'readonly' },
+    },
+  },
 );

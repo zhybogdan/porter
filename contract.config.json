@@ -1,12 +1,16 @@
 {
-  "$comment": "Read by scripts/check-contract.mjs and by the backend kit's edit guard. The steps run in order from the repository root: the API is built first because the OpenAPI document can only be written from the build output, then the document is written, then every client is generated from it. The Dart generator joins this list in week 4, when there is a Flutter app to point it at.",
+  "$comment": "Read by scripts/check-contract.mjs and by the backend kit's edit guard. The steps run in order from the repository root: the API is built first because the OpenAPI document can only be written from the build output, then the document is written, then every client is generated from it. The Dart outputs are listed by path rather than as the whole folder: the folder also holds .dart_tool and pubspec.lock, which change on every build and are not part of the contract.",
   "generate": [
     "pnpm --filter @porter/api run build",
     "pnpm --filter @porter/api run openapi",
-    "pnpm --filter @porter/contract run generate"
+    "pnpm --filter @porter/contract run generate",
+    "pnpm --filter @porter/contract run generate:dart"
   ],
   "outputs": [
     "packages/contract/openapi.json",
-    "packages/contract/src/schema.ts"
+    "packages/contract/src/schema.ts",
+    "packages/contract/dart/lib",
+    "packages/contract/dart/README.md",
+    "packages/contract/dart/.openapi-generator"
   ]
 }

@@ -130,7 +130,29 @@ jobs:
       # check has to be runnable on a developer's machine with one command,
       # and a script that silently depends on what some earlier step left in
       # `dist` is a script that passes for the wrong reason.
+      #
+      # The Dart client is part of the contract (step 38), so the check needs
+      # Java for openapi-generator and the Dart SDK for build_runner. The
+      # generator's jar is downloaded by its CLI on first use; its version is
+      # pinned in packages/contract/openapitools.json, so CI and every machine
+      # write the same code. The builders that write the models come from the
+      # committed packages/contract/dart/pubspec.lock for the same reason; the
+      # SDK is pinned to the one they were run with locally.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.13.7
+
       - run: pnpm contract
+
+      # The generated client must also compile: a generator upgrade that
+      # imports a package missing from our own pubspec.yaml fails here.
+      - run: dart analyze
+        working-directory: packages/contract/dart
 
   web:
     name: web

@@ -1,0 +1,23 @@
+# What the generator must not write into packages/contract/dart.
+#
+# test/  one empty stub per API and model: tests of nothing, and every new
+#        endpoint would add another file to review.
+# doc/   markdown for every class, a second copy of openapi.json in prose.
+#        The document itself is the reference.
+# .travis.yml, git_push.sh  CI and publishing for a package that is never
+#        published on its own.
+test/**
+doc/**
+.travis.yml
+git_push.sh
+
+# Kept by hand, each saying why at its top: the generator's build.yaml
+# refuses any JSON key a model does not know (an installed app would break
+# the day the API adds a field), its pubspec declares a Dart too old for the
+# code json_serializable writes, and its analysis options fail on the
+# generator's own unused imports, and its .gitignore leaves out
+# pubspec.lock, which the contract check depends on.
+build.yaml
+pubspec.yaml
+analysis_options.yaml
+.gitignore
