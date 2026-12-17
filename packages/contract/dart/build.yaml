@@ -1,0 +1,26 @@
+# How json_serializable writes the models' fromJson/toJson. Kept by hand:
+# listed in .openapi-generator-ignore, so regeneration does not put the
+# generator's defaults back.
+targets:
+  $default:
+    builders:
+      json_serializable:
+        options:
+          any_map: false
+          # Fail on a wrong type, naming the field, instead of a bare cast error.
+          checked: true
+          create_factory: true
+          create_to_json: true
+          # The generator's default is true. An installed app is an old client
+          # of a newer API: a field the API adds later must be ignored, not
+          # crash the screen. Adding fields is how this API changes without
+          # breaking anyone; this keeps that promise on the Dart side.
+          disallow_unrecognized_keys: false
+          explicit_to_json: true
+          field_rename: none
+          ignore_unannotated: false
+          # A null field is left out of the body. The cost: this client cannot
+          # send an explicit null, so it cannot clear a field with PATCH
+          # (PATCH /requests/:id takes `assignedToId: null` to take the
+          # technician off). Only the manager's web console does that.
+          include_if_null: false

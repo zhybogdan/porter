@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The OpenAPI document of the Porter API and the TypeScript client generated from it",
+  "description": "The OpenAPI document of the Porter API and the TypeScript and Dart clients generated from it",
   "exports": {
     ".": {
       "types": "./src/index.ts",
@@ -20,12 +20,14 @@
     "build": "tsc",
     "generate": "openapi-typescript openapi.json --output src/schema.ts",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "generate:dart": "node scripts/generate-dart.mjs"
   },
   "dependencies": {
     "openapi-fetch": "^0.15.1"
   },
   "devDependencies": {
+    "@openapitools/openapi-generator-cli": "2.44.1",
     "@porter/config": "workspace:*",
     "eslint": "catalog:",
     "openapi-typescript": "^7.11.1",

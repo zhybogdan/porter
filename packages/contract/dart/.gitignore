@@ -1,0 +1,7 @@
+# Kept by hand, listed in .openapi-generator-ignore. The generator's version
+# ignores pubspec.lock, as a library should; this one commits it, because the
+# lock decides which json_serializable writes the models, and the contract
+# check compares what it writes. Without the lock, CI would resolve newer
+# builders than the developer had and fail on a commit that changed nothing.
+.dart_tool/
+build/

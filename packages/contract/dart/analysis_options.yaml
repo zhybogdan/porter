@@ -1,0 +1,14 @@
+# Kept by hand, listed in .openapi-generator-ignore. The generator imports
+# ProblemDetail into every API file whether or not that file uses it; the
+# warning is about generated code nobody edits, and as a warning it would make
+# `dart analyze` fail on CI. Everything else stays on.
+analyzer:
+  language:
+    strict-inference: true
+    strict-raw-types: true
+    strict-casts: false
+  exclude:
+    - lib/src/model/*.g.dart
+  errors:
+    deprecated_member_use_from_same_package: ignore
+    unused_import: ignore

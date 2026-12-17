@@ -44,7 +44,11 @@ peerDependencyRules:
 #                          posts an install report to scarf.sh. Nothing in the
 #                          build needs it, and an outbound call from `pnpm
 #                          install` is not something this project asks for
+# @openapitools/openapi-generator-cli
+#                          generates the Dart client (step 38). Its install
+#                          script only prints an Open Collective appeal
 allowBuilds:
+  '@openapitools/openapi-generator-cli': false
   '@prisma/engines': true
   '@scarf/scarf': false
   '@swc/core': false

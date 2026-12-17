@@ -1,0 +1,22 @@
+# Kept by hand, listed in .openapi-generator-ignore. The generator's own
+# pubspec declares Dart >=3.5 while the json_serializable it asks for writes
+# null-aware map entries (`'unitId': ?instance.unitId`), a Dart 3.8 feature,
+# and it leaves build_runner at `any`. When a generator upgrade adds a
+# dependency, it shows up as an import that does not resolve: add it here.
+name: porter_api
+version: 0.0.0
+description: The Porter API client for Dart. Generated from openapi.json
+publish_to: none
+
+environment:
+  sdk: '>=3.8.0 <4.0.0'
+
+dependencies:
+  dio: ^5.7.0
+  copy_with_extension: ^7.1.0
+  json_annotation: ^4.9.0
+
+dev_dependencies:
+  build_runner: ^2.7.1
+  copy_with_extension_gen: ^7.1.0
+  json_serializable: ^6.9.3
