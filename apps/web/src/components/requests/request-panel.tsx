@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { RequestDetailsForm } from '@/components/requests/request-details-form';
+import { RequestFeed } from '@/components/requests/request-feed';
 import { Button } from '@/components/ui/button';
 import { dueText, exactTime, placeOf } from '@/lib/request-format';
 import {
@@ -14,6 +16,7 @@ import {
   requestKeys,
   type RequestStatus,
   STATUS_LABEL,
+  type VersionedRequest,
 } from '@/lib/requests';
 import { cn } from '@/lib/utils';
 
@@ -24,9 +27,9 @@ export interface PanelLookups {
 }
 
 /**
- * The request open beside the list. Step 36 gives it what the list needs to
- * be worked: the facts and the status moves. The history, comments,
- * assignment, priority and due date come on step 37.
+ * The request open beside the list: the facts, the status moves (step 36),
+ * the technician, priority and date, the history with its photos and a
+ * comment box (step 37).
  */
 export function RequestPanel({
   id,
@@ -44,7 +47,13 @@ export function RequestPanel({
 }) {
   const queryClient = useQueryClient();
   const heading = useRef<HTMLHeadingElement>(null);
+  const changeButton = useRef<HTMLButtonElement>(null);
+  /** Set when the form closes, so focus goes back to the button that opened it. */
+  const returnFocus = useRef(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  /** The copy the details form was opened with; `null` while it is closed. */
+  const [editing, setEditing] = useState<VersionedRequest | null>(null);
+  const [reloadedAfterConflict, setReloadedAfterConflict] = useState(false);
 
   const request = useQuery({ queryKey: requestKeys.detail(id), queryFn: () => getRequest(id) });
 
@@ -60,8 +69,17 @@ export function RequestPanel({
   const { reset } = move;
   useEffect(() => {
     setConfirmingCancel(false);
+    setEditing(null);
+    setReloadedAfterConflict(false);
     reset();
   }, [id, reset]);
+
+  useEffect(() => {
+    if (editing === null && returnFocus.current) {
+      returnFocus.current = false;
+      changeButton.current?.focus();
+    }
+  }, [editing]);
 
   useEffect(() => {
     if (focusOnOpen && request.isSuccess) heading.current?.focus();
@@ -89,7 +107,8 @@ export function RequestPanel({
     );
   }
 
-  const r = request.data;
+  const r = request.data.request;
+  const closed = r.status === 'done' || r.status === 'cancelled';
   const building = lookups.building(r.propertyId);
   const late = isOverdue(r, now);
   const moves = MANAGER_MOVES[r.status];
@@ -150,6 +169,48 @@ export function RequestPanel({
 
       {r.description && <p className="text-sm whitespace-pre-line">{r.description}</p>}
 
+      {reloadedAfterConflict && editing === null && (
+        <p role="status" className="rounded-md border p-3 text-sm">
+          This is the latest version. Your earlier changes were not saved; make them again if they
+          are still needed.
+        </p>
+      )}
+
+      {editing === null && !closed && (
+        <Button
+          ref={changeButton}
+          variant="outline"
+          size="sm"
+          className="self-start"
+          // Waits for the time zone: the date is typed in the building's clock.
+          disabled={building === undefined}
+          onClick={() => {
+            setReloadedAfterConflict(false);
+            setEditing(request.data);
+          }}
+        >
+          Change technician, priority or date
+        </Button>
+      )}
+
+      {editing !== null && building !== undefined && (
+        <RequestDetailsForm
+          opened={editing}
+          timeZone={building.timezone}
+          onDone={() => {
+            returnFocus.current = true;
+            setEditing(null);
+          }}
+          onReloadLatest={() => {
+            returnFocus.current = true;
+            setEditing(null);
+            setReloadedAfterConflict(true);
+            void request.refetch();
+          }}
+        />
+      )}
+
+
       {(forward.length > 0 || canCancel) && (
         <div className="flex flex-col gap-2">
           {forward.length > 0 && (
@@ -205,6 +266,8 @@ export function RequestPanel({
           {moveProblemText(move.error)}
         </p>
       )}
+
+      <RequestFeed request={r} timeZone={building?.timezone} technician={lookups.technician} />
     </div>
   );
 }

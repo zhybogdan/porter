@@ -1,4 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Attachment } from '../../attachments/dto/attachment.response.js';
+import { UserRole } from '../../generated/prisma/enums.js';
 import { REQUEST_STATUSES, type RequestStatus } from '../request-transitions.js';
 import {
   LOCATION_KINDS,
@@ -10,6 +12,17 @@ import {
   type RequestEventType,
   type RequestPriority,
 } from '../request-lists.js';
+
+/**
+ * Who did it, as a person reads it in the feed. The name as it is now, not
+ * as it was then: a renamed person is shown by the new name everywhere.
+ */
+export class RequestEventActor {
+  fullName!: string;
+
+  @ApiProperty({ enum: UserRole, enumName: 'UserRole' })
+  role!: UserRole;
+}
 
 /** One thing that happened to a request. Never changes once written. */
 export class MaintenanceRequestEvent {
@@ -25,6 +38,7 @@ export class MaintenanceRequestEvent {
   toStatus!: RequestStatus | null;
 
   actorId!: string;
+  actor!: RequestEventActor;
 
   /**
    * On an `assigned` event: the technician put on, or `null` when the
@@ -105,6 +119,13 @@ export class MaintenanceRequest extends MaintenanceRequestSummary {
   /** Oldest first. */
   @ApiProperty({ type: [MaintenanceRequestEvent] })
   events!: MaintenanceRequestEvent[];
+
+  /**
+   * Its confirmed files, oldest first. A file still being uploaded is not
+   * here. To view one, ask `GET /attachments/:id/url` for a link.
+   */
+  @ApiProperty({ type: [Attachment] })
+  attachments!: Attachment[];
 }
 
 /** One page of the request list. `nextCursor` works as on `PropertyPage`. */

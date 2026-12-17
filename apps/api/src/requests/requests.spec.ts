@@ -818,6 +818,36 @@ describe('requests endpoints', () => {
       ]);
     });
 
+    it('keeps the card out of caches, so a comment is never hidden behind an unchanged ETag', async () => {
+      const { alpha, id } = await seedRequest(true);
+      const before = await read(alpha.token.manager, id).expect(200);
+      expect(before.headers['cache-control']).toBe('no-store');
+
+      await post(alpha.token.manager, id, comment('Seen it')).expect(201);
+      const after = await read(alpha.token.manager, id).expect(200);
+
+      // The reason the header is needed: the version did not move.
+      expect(after.headers['etag']).toBe(before.headers['etag']);
+      expect(after.headers['cache-control']).toBe('no-store');
+      expect((after.body as MaintenanceRequest).events.at(-1)?.note).toBe('Seen it');
+    });
+
+    it('names who did each thing, by name and role, to everyone who sees the request', async () => {
+      const { alpha, id } = await seedRequest(true);
+      await prisma.user.update({ where: { id: alpha.userId.manager }, data: { fullName: 'Marta Manager' } });
+      await post(alpha.token.manager, id, comment('On it')).expect(201);
+      await post(alpha.token.technician, id, move('in_progress')).expect(201);
+
+      for (const role of ROLES) {
+        const card = (await read(alpha.token[role], id).expect(200)).body as MaintenanceRequest;
+        expect(card.events.map((event) => [event.type, event.actor])).toEqual([
+          ['created', { fullName: 'Demo resident', role: 'resident' }],
+          ['comment', { fullName: 'Marta Manager', role: 'manager' }],
+          ['status_changed', { fullName: 'Demo technician', role: 'technician' }],
+        ]);
+      }
+    });
+
     it('refuses a body whose fields do not go together, naming the field', async () => {
       const { alpha, id } = await seedRequest(true);
       const token = alpha.token.manager;

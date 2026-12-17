@@ -114,6 +114,13 @@ the work" only proves that the endpoint asks it. A request in another
 company's building is refused with 422 rather than 404 where the body names it,
 because there the answer is about a field, not about the URL.
 
+A photo is viewed through a signed link to the storage that works for fifteen
+minutes, and a signed link cannot be taken back. Signing out removes the
+photos from the screen, and after that the API gives no new links. A link
+copied before signing out still opens until it expires. This is accepted:
+it lasts fifteen minutes at most and reaches one photo the person was already
+allowed to see.
+
 ## Tests
 
 The integration suite runs over HTTP against a real Postgres, so it needs its

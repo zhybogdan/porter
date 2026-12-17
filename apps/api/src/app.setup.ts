@@ -25,6 +25,21 @@ export function configureApp(app: INestApplication): INestApplication {
     runWithTenantContext(next);
   });
 
+  // Nothing this api answers is for a cache to keep (found 17.12.2026, step
+  // 37). Every answer is somebody's private data, and the `ETag` a request
+  // carries is the version of its editable fields, not of the whole body: a
+  // comment adds to the history without changing it (step 30). A browser
+  // that kept the body would ask again with `If-None-Match`, Express would
+  // answer 304 on the unchanged ETag, and the card would show the history
+  // without the comment just sent. `no-store` keeps the body out of the
+  // cache, so there is nothing to revalidate.
+  app.use(
+    (_request: unknown, response: { setHeader(name: string, value: string): void }, next: () => void) => {
+      response.setHeader('Cache-Control', 'no-store');
+      next();
+    },
+  );
+
   app.useGlobalPipes(
     new ValidationPipe({
       // Unknown fields are rejected, not stripped. Silently dropping them
