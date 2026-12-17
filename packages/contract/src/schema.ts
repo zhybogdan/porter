@@ -626,6 +626,10 @@ export interface components {
             /** @description As much as the person wants to say. */
             description?: string;
         };
+        RequestEventActor: {
+            role: components["schemas"]["UserRole"];
+            fullName: string;
+        };
         MaintenanceRequestEvent: {
             /** @enum {string} */
             type: "created" | "status_changed" | "assigned" | "comment";
@@ -642,6 +646,7 @@ export interface components {
             note: string | null;
             id: string;
             actorId: string;
+            actor: components["schemas"]["RequestEventActor"];
             /**
              * Format: date-time
              * @description When it happened where it happened: on the phone, if it was offline.
@@ -652,6 +657,25 @@ export interface components {
              * @description When the server got it.
              */
             receivedAt: string;
+        };
+        Attachment: {
+            /** Format: uuid */
+            requestEventId: string | null;
+            /**
+             * @description `pending` until the upload is confirmed; only a confirmed file can be viewed.
+             * @enum {string}
+             */
+            status: "pending" | "confirmed";
+            /** @enum {string} */
+            mime: "image/jpeg" | "image/png" | "image/webp";
+            /** Format: date-time */
+            confirmedAt: string | null;
+            id: string;
+            requestId: string;
+            uploadedById: string;
+            sizeBytes: number;
+            /** Format: date-time */
+            createdAt: string;
         };
         MaintenanceRequest: {
             /** Format: uuid */
@@ -679,6 +703,11 @@ export interface components {
             closedAt: string | null;
             /** @description Oldest first. */
             events: components["schemas"]["MaintenanceRequestEvent"][];
+            /**
+             * @description Its confirmed files, oldest first. A file still being uploaded is not
+             *     here. To view one, ask `GET /attachments/:id/url` for a link.
+             */
+            attachments: components["schemas"]["Attachment"][];
             id: string;
             propertyId: string;
             title: string;
@@ -800,25 +829,6 @@ export interface components {
              * @description An event of that same request, when the file belongs to one: the photo taken on closing.
              */
             requestEventId?: string;
-        };
-        Attachment: {
-            /** Format: uuid */
-            requestEventId: string | null;
-            /**
-             * @description `pending` until the upload is confirmed; only a confirmed file can be viewed.
-             * @enum {string}
-             */
-            status: "pending" | "confirmed";
-            /** @enum {string} */
-            mime: "image/jpeg" | "image/png" | "image/webp";
-            /** Format: date-time */
-            confirmedAt: string | null;
-            id: string;
-            requestId: string;
-            uploadedById: string;
-            sizeBytes: number;
-            /** Format: date-time */
-            createdAt: string;
         };
         UploadInstructions: {
             /** @enum {string} */

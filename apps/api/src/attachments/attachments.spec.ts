@@ -412,6 +412,56 @@ describe('attachments', () => {
     });
   });
 
+  describe('on the request card', () => {
+    function readRequest(token: string, id: string) {
+      return request(server).get(`/requests/${id}`).set('Authorization', `Bearer ${token}`);
+    }
+
+    it('lists the confirmed photos, oldest first, with the event each came with', async () => {
+      const { org, requestId, eventId } = await seedRequest();
+      const first = await confirmedPhoto(org, requestId);
+
+      const presigned = (
+        await presign(org.token.resident, {
+          requestId,
+          requestEventId: eventId,
+          mime: 'image/png',
+          sizeBytes: PHOTO.length,
+        }).expect(201)
+      ).body as PresignedUpload;
+      expect((await upload(presigned.upload, PHOTO)).status).toBe(200);
+      const second = (await confirm(org.token.resident, presigned.attachment.id).expect(200)).body as Attachment;
+
+      for (const role of ['resident', 'technician', 'manager'] as const) {
+        const card = (await readRequest(org.token[role], requestId).expect(200)).body as {
+          attachments: Attachment[];
+        };
+        expect(card.attachments).toEqual([first, second]);
+      }
+    });
+
+    it('leaves out a photo still being uploaded', async () => {
+      const { org, requestId } = await seedRequest();
+      await presign(org.token.resident, { requestId, mime: 'image/jpeg', sizeBytes: 10 }).expect(201);
+
+      const card = (await readRequest(org.token.manager, requestId).expect(200)).body as {
+        attachments: Attachment[];
+      };
+      expect(card.attachments).toEqual([]);
+    });
+
+    it('does not show another request’s photos', async () => {
+      const { org, requestId, propertyId } = await seedRequest();
+      const other = await fileRequest(org, propertyId, null);
+      await confirmedPhoto(org, other.requestId);
+
+      const card = (await readRequest(org.token.manager, requestId).expect(200)).body as {
+        attachments: Attachment[];
+      };
+      expect(card.attachments).toEqual([]);
+    });
+  });
+
   it('is for signed-in callers only', async () => {
     const id = randomUUID();
     await request(server).post('/attachments/presign').send({}).expect(401);

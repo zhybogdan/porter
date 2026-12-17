@@ -66,12 +66,34 @@ const VISIBLE = {
       fromStatus: true,
       toStatus: true,
       actorId: true,
+      // The name a person reads in the feed (decided with the owner
+      // 17.12.2026): the web knows the technicians, but has nowhere to look
+      // up a resident or a manager. Safe to follow for the reason above: the
+      // actor's foreign key carries `org_id` too.
+      actor: { select: { fullName: true, role: true } },
       assigneeId: true,
       note: true,
       occurredAt: true,
       receivedAt: true,
     },
     orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+  },
+  // The photos the card shows (decided with the owner 17.12.2026). Confirmed
+  // only: a pending row is a promise, not a file, and has no link to open.
+  attachments: {
+    where: { status: 'confirmed' },
+    select: {
+      id: true,
+      requestId: true,
+      requestEventId: true,
+      uploadedById: true,
+      status: true,
+      mime: true,
+      sizeBytes: true,
+      createdAt: true,
+      confirmedAt: true,
+    },
+    orderBy: [{ confirmedAt: 'asc' }, { id: 'asc' }],
   },
 } as const satisfies Prisma.RequestSelect;
 

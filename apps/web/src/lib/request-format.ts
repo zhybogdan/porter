@@ -78,3 +78,57 @@ export function useNow(): number {
   }, []);
   return now;
 }
+
+/** The wall-clock fields of a moment, as they read in a time zone. */
+function wallClock(at: number, timeZone: string): Record<string, number> {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(at);
+  return Object.fromEntries(
+    parts.filter((part) => part.type !== 'literal').map((part) => [part.type, Number(part.value)]),
+  );
+}
+
+/** How far a time zone is ahead of UTC at a moment, in milliseconds. */
+function offsetAt(at: number, timeZone: string): number {
+  const wall = wallClock(at, timeZone);
+  const asUtc = Date.UTC(wall.year ?? 0, (wall.month ?? 1) - 1, wall.day ?? 1, wall.hour ?? 0, wall.minute ?? 0);
+  return asUtc - Math.floor(at / MINUTE) * MINUTE;
+}
+
+const pad = (n: number | undefined) => String(n ?? 0).padStart(2, '0');
+
+/**
+ * A moment as a `datetime-local` value ("2026-12-17T14:00") in the
+ * building's clock: the manager types the due time as the residents of that
+ * building will read it, wherever the manager sits.
+ */
+export function toLocalInput(at: string, timeZone: string): string {
+  const wall = wallClock(Date.parse(at), timeZone);
+  return `${String(wall.year)}-${pad(wall.month)}-${pad(wall.day)}T${pad(wall.hour)}:${pad(wall.minute)}`;
+}
+
+/**
+ * The other way: a `datetime-local` value read in the building's clock, as
+ * an ISO moment. `null` for an empty or unreadable value.
+ *
+ * The offset is taken twice because it depends on the moment, which is what
+ * is being found: the first guess may sit on the other side of a clock
+ * change. A wall time that does not exist (skipped in spring) comes out an
+ * hour later, which is what a person typing it most likely meant.
+ */
+export function fromLocalInput(value: string, timeZone: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  const [, y, mo, d, h, mi] = match.map(Number);
+  const asUtc = Date.UTC(y ?? 0, (mo ?? 1) - 1, d ?? 1, h ?? 0, mi ?? 0);
+  const first = asUtc - offsetAt(asUtc, timeZone);
+  const second = asUtc - offsetAt(first, timeZone);
+  return new Date(second).toISOString();
+}

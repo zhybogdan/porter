@@ -2529,6 +2529,25 @@
           "title"
         ]
       },
+      "RequestEventActor": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UserRole"
+              }
+            ]
+          },
+          "fullName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "fullName"
+        ]
+      },
       "MaintenanceRequestEvent": {
         "type": "object",
         "properties": {
@@ -2579,6 +2598,9 @@
           "actorId": {
             "type": "string"
           },
+          "actor": {
+            "$ref": "#/components/schemas/RequestEventActor"
+          },
           "occurredAt": {
             "format": "date-time",
             "type": "string",
@@ -2598,8 +2620,67 @@
           "note",
           "id",
           "actorId",
+          "actor",
           "occurredAt",
           "receivedAt"
+        ]
+      },
+      "Attachment": {
+        "type": "object",
+        "properties": {
+          "requestEventId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "status": {
+            "description": "`pending` until the upload is confirmed; only a confirmed file can be viewed.",
+            "enum": [
+              "pending",
+              "confirmed"
+            ],
+            "type": "string"
+          },
+          "mime": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ]
+          },
+          "confirmedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "uploadedById": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestEventId",
+          "status",
+          "mime",
+          "confirmedAt",
+          "id",
+          "requestId",
+          "uploadedById",
+          "sizeBytes",
+          "createdAt"
         ]
       },
       "MaintenanceRequest": {
@@ -2676,6 +2757,13 @@
               "$ref": "#/components/schemas/MaintenanceRequestEvent"
             }
           },
+          "attachments": {
+            "description": "Its confirmed files, oldest first. A file still being uploaded is not\nhere. To view one, ask `GET /attachments/:id/url` for a link.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
+            }
+          },
           "id": {
             "type": "string"
           },
@@ -2713,6 +2801,7 @@
           "dueAt",
           "closedAt",
           "events",
+          "attachments",
           "id",
           "propertyId",
           "title",
@@ -2975,64 +3064,6 @@
           "mime",
           "sizeBytes",
           "requestId"
-        ]
-      },
-      "Attachment": {
-        "type": "object",
-        "properties": {
-          "requestEventId": {
-            "type": "string",
-            "nullable": true,
-            "format": "uuid"
-          },
-          "status": {
-            "description": "`pending` until the upload is confirmed; only a confirmed file can be viewed.",
-            "enum": [
-              "pending",
-              "confirmed"
-            ],
-            "type": "string"
-          },
-          "mime": {
-            "type": "string",
-            "enum": [
-              "image/jpeg",
-              "image/png",
-              "image/webp"
-            ]
-          },
-          "confirmedAt": {
-            "format": "date-time",
-            "type": "string",
-            "nullable": true
-          },
-          "id": {
-            "type": "string"
-          },
-          "requestId": {
-            "type": "string"
-          },
-          "uploadedById": {
-            "type": "string"
-          },
-          "sizeBytes": {
-            "type": "number"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "requestEventId",
-          "status",
-          "mime",
-          "confirmedAt",
-          "id",
-          "requestId",
-          "uploadedById",
-          "sizeBytes",
-          "createdAt"
         ]
       },
       "UploadInstructions": {
