@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:porter_api/porter_api.dart';
 
 /// Where the API listens, passed at build time:
@@ -7,6 +8,9 @@ import 'package:porter_api/porter_api.dart';
 /// browser and production, so a default would be wrong somewhere, and the
 /// mistake would look like a network failure.
 const _apiUrl = String.fromEnvironment('API_URL');
+
+/// The one API client of the app. Every repository takes it from here.
+final apiClientProvider = Provider<PorterApi>((ref) => createApiClient());
 
 /// Builds the generated client, pointed at [apiUrl].
 PorterApi createApiClient({String apiUrl = _apiUrl}) {

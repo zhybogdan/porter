@@ -10,6 +10,7 @@ dependencies:
   dio: ^5.11.1
   flutter:
     sdk: flutter
+  flutter_riverpod: ^3.5.0
   material_ui: ^1.1.0
   porter_api:
     path: ../../packages/contract/dart

@@ -1,9 +1,10 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porter/api/api_client.dart';
-import 'package:porter/features/health/health_repository.dart';
 import 'package:porter/main.dart';
 
 /// Stands in for the network, so the generated client itself is under test.
@@ -47,7 +48,10 @@ void main() {
     final api = createApiClient(apiUrl: 'http://api.test');
     api.dio.httpClientAdapter = network;
     await tester.pumpWidget(
-      MainApp(healthRepository: HealthRepository(api.getHealthApi())),
+      ProviderScope(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+        child: const MainApp(),
+      ),
     );
     await tester.pumpAndSettle();
     return network;
@@ -76,6 +80,8 @@ void main() {
 
     network.answer = (_) => _report(200, 'ok', 'up');
     await tester.tap(find.text('Check again'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     await tester.pumpAndSettle();
 
     expect(find.text('The API is up'), findsOneWidget);

@@ -1,5 +1,17 @@
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:porter_api/porter_api.dart';
+
+import '../../api/api_client.dart';
+
+final healthRepositoryProvider = Provider<HealthRepository>(
+  (ref) => HealthRepository(ref.watch(apiClientProvider).getHealthApi()),
+);
+
+/// The latest answer. Invalidate it to ask again.
+final healthProvider = FutureProvider.autoDispose<Health>(
+  (ref) => ref.watch(healthRepositoryProvider).check(),
+);
 
 /// What the app can say about the backend.
 enum Health { ok, databaseDown, unreachable }
