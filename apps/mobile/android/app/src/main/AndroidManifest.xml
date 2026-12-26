@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The debug manifest has this already; a release build needs its own. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="porter"
         android:name="${applicationName}"

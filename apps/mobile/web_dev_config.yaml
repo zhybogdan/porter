@@ -1,0 +1,9 @@
+# Read by `flutter run -d chrome`. The browser refuses to call an API on
+# another origin, and the API has no CORS rules on purpose. So the dev server
+# forwards /api/* to it, the same way Next does for the web console.
+server:
+  port: 8090
+  proxy:
+    - target: http://localhost:3000/
+      prefix: /api/
+      replace: /
