@@ -11,12 +11,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Two jobs, one per deployable, running side by side. A broken web page fails
-# `web` and a broken endpoint fails `api`, so the red check already says where
-# to look. Each job installs and checks only its own part of the workspace:
-# the web job needs no database, and neither job waits for the other.
+# Three jobs, one per deployable, running side by side. A broken web page fails
+# `web`, a broken endpoint fails `api` and a broken app fails `mobile`, so the
+# red check already says where to look. Each job installs and checks only its
+# own part of the repository: only the API job needs a database, and no job
+# waits for another.
 #
-# No path filters. Both are required checks, and GitHub cannot tell a required
+# No path filters. These are meant as required checks, and GitHub cannot tell a required
 # job skipped by a path filter from one that has not reported yet: the pull
 # request would wait for it forever.
 #
@@ -180,3 +181,34 @@ jobs:
       - run: pnpm --filter "@porter/web..." typecheck
 
       - run: pnpm --filter "@porter/web..." build
+
+  # Not part of the pnpm workspace: Flutter has its own package manager, so
+  # this job needs neither Node nor pnpm. It takes the generated Dart client
+  # from packages/contract/dart as committed; whether that client matches the
+  # API is the `api` job's question.
+  mobile:
+    name: mobile
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The version fvm uses on a developer's machine, from the same file.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+
+      # The same promise as --frozen-lockfile above: fails instead of
+      # resolving versions that are not the ones in the repository.
+      - run: flutter pub get --enforce-lockfile
+
+      # Infos and warnings fail it too, not only errors.
+      - run: flutter analyze --no-pub
+
+      - run: dart format --output=none --set-exit-if-changed lib test
+
+      - run: flutter test --no-pub
