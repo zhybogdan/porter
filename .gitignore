@@ -83,3 +83,6 @@ apps/mobile/android/local.properties
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# fvm links the SDK here; the version itself is pinned in .fvmrc, committed.
+.fvm/
