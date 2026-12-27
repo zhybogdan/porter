@@ -1,8 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- The debug manifest has this already; a release build needs its own. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- No backup: the encrypted refresh token must not leave the phone, and
+         its key would not come back with it. -->
     <application
-        android:label="porter"
+        android:allowBackup="false"
+        android:label="Porter"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

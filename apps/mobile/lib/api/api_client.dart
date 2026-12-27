@@ -9,8 +9,9 @@ import 'package:porter_api/porter_api.dart';
 /// mistake would look like a network failure.
 const _apiUrl = String.fromEnvironment('API_URL');
 
-/// The one API client of the app. Every repository takes it from here.
-final apiClientProvider = Provider<PorterApi>((ref) => createApiClient());
+/// The client for calls that need no sign-in: login, refresh and logout.
+/// Everything else goes through `apiClientProvider`.
+final publicApiProvider = Provider<PorterApi>((ref) => createApiClient());
 
 /// Builds the generated client, pointed at [apiUrl].
 PorterApi createApiClient({String apiUrl = _apiUrl}) {
@@ -23,5 +24,12 @@ PorterApi createApiClient({String apiUrl = _apiUrl}) {
     );
   }
 
-  return PorterApi(basePathOverride: apiUrl);
+  final api = PorterApi(basePathOverride: apiUrl);
+  // The generator allows three seconds for an answer. On a phone that is too
+  // little, and a refresh whose answer is lost costs the user their session:
+  // the API has already retired the old token.
+  api.dio.options
+    ..connectTimeout = const Duration(seconds: 10)
+    ..receiveTimeout = const Duration(seconds: 20);
+  return api;
 }

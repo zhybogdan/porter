@@ -19,4 +19,7 @@ In Chrome, through the proxy in `web_dev_config.yaml`:
 flutter run -d chrome --dart-define=API_URL=http://localhost:8090/api
 ```
 
+Sign in as the demo resident or technician from the root README. A manager
+only gets a pointer to the web console.
+
 The Flutter version is pinned in `.fvmrc` at the root of the repository.
