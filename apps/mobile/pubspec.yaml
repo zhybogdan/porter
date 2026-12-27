@@ -11,6 +11,7 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_riverpod: ^3.5.0
+  go_router: ^18.2.1
   material_ui: ^1.1.0
   porter_api:
     path: ../../packages/contract/dart
@@ -22,3 +23,14 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Variable fonts: one file holds every weight.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono.ttf
+  licenses:
+    - assets/fonts/Inter-OFL.txt
+    - assets/fonts/JetBrainsMono-OFL.txt

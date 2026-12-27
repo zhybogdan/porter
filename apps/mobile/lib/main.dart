@@ -2,7 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api/api_client.dart';
-import 'features/health/health_screen.dart';
+import 'router.dart';
+import 'theme/porter_theme.dart';
 
 void main() {
   final container = ProviderContainer();
@@ -15,11 +16,15 @@ void main() {
   );
 }
 
-class MainApp extends StatelessWidget {
+class MainApp extends ConsumerWidget {
   const MainApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const MaterialApp(title: 'Porter', home: HealthScreen());
+  Widget build(BuildContext context, WidgetRef ref) {
+    return MaterialApp.router(
+      title: 'Porter',
+      theme: porterTheme,
+      routerConfig: ref.watch(routerProvider),
+    );
   }
 }
