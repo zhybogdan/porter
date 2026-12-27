@@ -68,6 +68,9 @@ final porterTheme = ThemeData(
   // Material tints the bar once content scrolls under it. The console's bar
   // stays flat.
   appBarTheme: const AppBarTheme(scrolledUnderElevation: 0),
+  inputDecorationTheme: const InputDecorationTheme(
+    border: OutlineInputBorder(borderRadius: _radius),
+  ),
   filledButtonTheme: FilledButtonThemeData(
     style: FilledButton.styleFrom(
       shape: const RoundedRectangleBorder(borderRadius: _radius),
